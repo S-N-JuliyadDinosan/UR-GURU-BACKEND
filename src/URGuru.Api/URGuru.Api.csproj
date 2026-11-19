@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <AssemblyName>URGuru.Api</AssemblyName>
+    <UserSecretsId>URGuru.Backend.Development</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <ProjectReference Include="../BuildingBlocks/URGuru.BuildingBlocks.csproj" />
+    <ProjectReference Include="../Integrations/URGuru.Integrations.csproj" />
+    <ProjectReference Include="../Modules/Identity/URGuru.Modules.Identity.csproj" />
+    <ProjectReference Include="../Modules/Profiles/URGuru.Modules.Profiles.csproj" />
+    <ProjectReference Include="../Modules/Catalog/URGuru.Modules.Catalog.csproj" />
+    <ProjectReference Include="../Modules/Classes/URGuru.Modules.Classes.csproj" />
+    <ProjectReference Include="../Modules/LiveSessions/URGuru.Modules.LiveSessions.csproj" />
+    <ProjectReference Include="../Modules/LearningResources/URGuru.Modules.LearningResources.csproj" />
+    <ProjectReference Include="../Modules/QuestionBank/URGuru.Modules.QuestionBank.csproj" />
+    <ProjectReference Include="../Modules/Assessment/URGuru.Modules.Assessment.csproj" />
+    <ProjectReference Include="../Modules/Media/URGuru.Modules.Media.csproj" />
+    <ProjectReference Include="../Modules/Commerce/URGuru.Modules.Commerce.csproj" />
+    <ProjectReference Include="../Modules/Payouts/URGuru.Modules.Payouts.csproj" />
+    <ProjectReference Include="../Modules/Notifications/URGuru.Modules.Notifications.csproj" />
+    <ProjectReference Include="../Modules/Safeguarding/URGuru.Modules.Safeguarding.csproj" />
+    <ProjectReference Include="../Modules/AuditReporting/URGuru.Modules.AuditReporting.csproj" />
+  </ItemGroup>
+</Project>

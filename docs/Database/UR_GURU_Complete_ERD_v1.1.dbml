@@ -1,0 +1,1081 @@
+// UR GURU Complete ERD v1.1 | 70 baseline tables + proposed additional attributes
+// REVIEW CANDIDATE: align with approved table list, privacy/legal decisions, API contracts and DB migration plan.
+// Original columns and existing relations from UR GURU ERD v1.0 are preserved.
+// UR GURU | Proposed logical-to-physical ERD v1.0 | 2026-11-19
+// DESIGN CANDIDATE. Reconcile with the previously approved ERD before migrations.
+// Relational primary and foreign keys are shown. Additional conditional/business constraints in README.
+
+Table UserAccount {
+  UserId uniqueidentifier [pk, not null]
+  Email nvarchar(256) [unique]
+  Phone nvarchar(32)
+  PasswordHash nvarchar(512)
+  AccountStatus nvarchar(24)
+  CreatedAt datetime2
+  DisplayName nvarchar(160) // PROPOSED extension: validate before migration
+  EmailVerifiedAt datetime2 // PROPOSED extension: validate before migration
+  PhoneVerifiedAt datetime2 // PROPOSED extension: validate before migration
+  LastLoginAt datetime2 // PROPOSED extension: validate before migration
+  UpdatedAt datetime2 // PROPOSED extension: validate before migration
+  DeactivatedAt datetime2 // PROPOSED extension: validate before migration
+  LockoutUntil datetime2 // PROPOSED extension: validate before migration
+}
+
+Table Role {
+  RoleId uniqueidentifier [pk, not null]
+  Code nvarchar(40) [unique]
+  Description nvarchar(200) // PROPOSED extension: validate before migration
+  IsActive bit // PROPOSED extension: validate before migration
+}
+
+Table UserRole {
+  UserRoleId uniqueidentifier [pk, not null]
+  UserId uniqueidentifier
+  RoleId uniqueidentifier
+  AssignedAt datetime2 // PROPOSED extension: validate before migration
+  AssignedByUserId uniqueidentifier // PROPOSED extension: validate before migration
+  RevokedAt datetime2 // PROPOSED extension: validate before migration
+  indexes {
+    (UserId, RoleId) [unique]
+  }
+}
+
+Table StudentProfile {
+  StudentId uniqueidentifier [pk, not null]
+  UserId uniqueidentifier [unique]
+  Grade smallint
+  StreamId uniqueidentifier
+  MediumCode nvarchar(8)
+  BirthDate date
+  ExpectedExamYear smallint // PROPOSED extension: validate before migration
+  ProfileStatus nvarchar(24) // PROPOSED extension: validate before migration
+  RegisteredAt datetime2 // PROPOSED extension: validate before migration
+  UpdatedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table GuardianContact {
+  GuardianId uniqueidentifier [pk, not null]
+  StudentId uniqueidentifier
+  ContactMethod nvarchar(24)
+  ContactValueEncrypted nvarchar(512)
+  VerifiedAt datetime2
+  RelationshipCode nvarchar(24) // PROPOSED extension: validate before migration
+  FullNameEncrypted nvarchar(512) // PROPOSED extension: validate before migration
+  ConsentContactStatus nvarchar(24) // PROPOSED extension: validate before migration
+  CreatedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table ConsentRecord {
+  ConsentId uniqueidentifier [pk, not null]
+  UserId uniqueidentifier
+  GuardianId uniqueidentifier
+  PolicyVersion nvarchar(32)
+  PurposeCode nvarchar(48)
+  EvidenceRef nvarchar(256)
+  GrantedAt datetime2
+  RevokedAt datetime2
+  LegalBasisCode nvarchar(40) // PROPOSED extension: validate before migration
+  ConsentStatus nvarchar(24) // PROPOSED extension: validate before migration
+  CapturedByMethod nvarchar(24) // PROPOSED extension: validate before migration
+  VerifiedByUserId uniqueidentifier // PROPOSED extension: validate before migration
+  CreatedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table TeacherProfile {
+  TeacherId uniqueidentifier [pk, not null]
+  UserId uniqueidentifier [unique]
+  PublicName nvarchar(150)
+  Bio nvarchar(max)
+  ApprovalStatus nvarchar(24)
+  Headline nvarchar(200) // PROPOSED extension: validate before migration
+  TeachingExperienceYears smallint // PROPOSED extension: validate before migration
+  PublicProfilePhotoRef nvarchar(256) // PROPOSED extension: validate before migration
+  VerifiedAt datetime2 // PROPOSED extension: validate before migration
+  UpdatedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table TeacherVerification {
+  VerificationId uniqueidentifier [pk, not null]
+  TeacherId uniqueidentifier
+  ReviewerUserId uniqueidentifier
+  Status nvarchar(32)
+  EvidenceRef nvarchar(256)
+  ReviewedAt datetime2
+  SubmittedAt datetime2 // PROPOSED extension: validate before migration
+  EvidenceType nvarchar(40) // PROPOSED extension: validate before migration
+  DecisionReasonRef nvarchar(256) // PROPOSED extension: validate before migration
+  ExpiresAt datetime2 // PROPOSED extension: validate before migration
+  CreatedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table TeacherSubject {
+  TeacherSubjectId uniqueidentifier [pk, not null]
+  TeacherId uniqueidentifier
+  SubjectId uniqueidentifier
+  MediumCode nvarchar(8)
+  ApprovalStatus nvarchar(24)
+  QualificationEvidenceRef nvarchar(256) // PROPOSED extension: validate before migration
+  VerifiedAt datetime2 // PROPOSED extension: validate before migration
+  indexes {
+    (TeacherId, SubjectId, MediumCode) [unique]
+  }
+}
+
+Table IdentityCheck {
+  IdentityCheckId uniqueidentifier [pk, not null]
+  UserId uniqueidentifier
+  CheckType nvarchar(32)
+  Status nvarchar(24)
+  ProviderRef nvarchar(200)
+  VerifiedAt datetime2
+  RequestedAt datetime2 // PROPOSED extension: validate before migration
+  CompletedAt datetime2 // PROPOSED extension: validate before migration
+  VerificationMethod nvarchar(32) // PROPOSED extension: validate before migration
+  FailureReasonCode nvarchar(48) // PROPOSED extension: validate before migration
+  RestrictedEvidenceRef nvarchar(256) // PROPOSED extension: validate before migration
+}
+
+Table SafetyReport {
+  ReportId uniqueidentifier [pk, not null]
+  ReporterUserId uniqueidentifier
+  SubjectUserId uniqueidentifier
+  Category nvarchar(48)
+  Status nvarchar(24)
+  RestrictedEvidenceRef nvarchar(256)
+  AssignedToUserId uniqueidentifier
+  RestrictedDescriptionRef nvarchar(256) // PROPOSED extension: validate before migration
+  PriorityCode nvarchar(16) // PROPOSED extension: validate before migration
+  CreatedAt datetime2 // PROPOSED extension: validate before migration
+  ResolvedAt datetime2 // PROPOSED extension: validate before migration
+  OutcomeCode nvarchar(40) // PROPOSED extension: validate before migration
+}
+
+Table SafetyCaseEvent {
+  CaseEventId uniqueidentifier [pk, not null]
+  ReportId uniqueidentifier
+  ActorUserId uniqueidentifier
+  ActionCode nvarchar(40)
+  OccurredAt datetime2
+  RestrictedNoteRef nvarchar(256)
+  PreviousStatus nvarchar(24) // PROPOSED extension: validate before migration
+  NewStatus nvarchar(24) // PROPOSED extension: validate before migration
+  ActionReasonCode nvarchar(48) // PROPOSED extension: validate before migration
+  RestrictedEvidenceRef nvarchar(256) // PROPOSED extension: validate before migration
+}
+
+Table Stream {
+  StreamId uniqueidentifier [pk, not null]
+  Code nvarchar(32) [unique]
+  Name nvarchar(120)
+  LaunchEnabled bit
+  Description nvarchar(256) // PROPOSED extension: validate before migration
+  SortOrder int // PROPOSED extension: validate before migration
+  IsActive bit // PROPOSED extension: validate before migration
+}
+
+Table Subject {
+  SubjectId uniqueidentifier [pk, not null]
+  Code nvarchar(32) [unique]
+  Name nvarchar(120)
+  Description nvarchar(256) // PROPOSED extension: validate before migration
+  IsActive bit // PROPOSED extension: validate before migration
+}
+
+Table StreamSubject {
+  StreamSubjectId uniqueidentifier [pk, not null]
+  StreamId uniqueidentifier
+  SubjectId uniqueidentifier
+  IsMandatory bit // PROPOSED extension: validate before migration
+  LaunchEnabled bit // PROPOSED extension: validate before migration
+  indexes {
+    (StreamId, SubjectId) [unique]
+  }
+}
+
+Table SyllabusVersion {
+  SyllabusId uniqueidentifier [pk, not null]
+  SubjectId uniqueidentifier
+  VersionCode nvarchar(32)
+  EffectiveYear int
+  ApprovalStatus nvarchar(24)
+  EffectiveUntilYear int // PROPOSED extension: validate before migration
+  IsCurrent bit // PROPOSED extension: validate before migration
+  PublishedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table Topic {
+  TopicId uniqueidentifier [pk, not null]
+  SyllabusId uniqueidentifier
+  ParentTopicId uniqueidentifier
+  Code nvarchar(60)
+  Name nvarchar(180)
+  Description nvarchar(256) // PROPOSED extension: validate before migration
+  SortOrder int // PROPOSED extension: validate before migration
+  IsActive bit // PROPOSED extension: validate before migration
+}
+
+Table CatalogTranslation {
+  CatalogTranslationId uniqueidentifier [pk, not null]
+  EntityType nvarchar(24)
+  EntityId uniqueidentifier
+  MediumCode nvarchar(8)
+  DisplayName nvarchar(200)
+  VersionNo int // PROPOSED extension: validate before migration
+  ApprovalStatus nvarchar(24) // PROPOSED extension: validate before migration
+  UpdatedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table ClassOffering {
+  ClassId uniqueidentifier [pk, not null]
+  TeacherId uniqueidentifier
+  SubjectId uniqueidentifier
+  SyllabusId uniqueidentifier
+  MediumCode nvarchar(8)
+  Title nvarchar(200)
+  Status nvarchar(24)
+  DescriptionRef nvarchar(256) // PROPOSED extension: validate before migration
+  TrialAvailable bit // PROPOSED extension: validate before migration
+  PublishedAt datetime2 // PROPOSED extension: validate before migration
+  CreatedAt datetime2 // PROPOSED extension: validate before migration
+  UpdatedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table ClassBatch {
+  BatchId uniqueidentifier [pk, not null]
+  ClassId uniqueidentifier
+  Capacity int
+  PriceAmount decimal(18,2)
+  Currency char(3)
+  Status nvarchar(24)
+  EnrollmentOpensAt datetime2 // PROPOSED extension: validate before migration
+  EnrollmentClosesAt datetime2 // PROPOSED extension: validate before migration
+  Timezone nvarchar(64) // PROPOSED extension: validate before migration
+  TrialCapacity int // PROPOSED extension: validate before migration
+  CreatedAt datetime2 // PROPOSED extension: validate before migration
+  UpdatedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table ClassSchedule {
+  ScheduleId uniqueidentifier [pk, not null]
+  BatchId uniqueidentifier
+  Weekday tinyint
+  LocalStart time
+  Timezone nvarchar(64)
+  LocalEnd time // PROPOSED extension: validate before migration
+  EffectiveFromDate date // PROPOSED extension: validate before migration
+  EffectiveToDate date // PROPOSED extension: validate before migration
+  IsActive bit // PROPOSED extension: validate before migration
+}
+
+Table LiveSession {
+  SessionId uniqueidentifier [pk, not null]
+  BatchId uniqueidentifier
+  StartsAt datetime2
+  EndsAt datetime2
+  ProviderRef nvarchar(200)
+  Status nvarchar(24)
+  Title nvarchar(200) // PROPOSED extension: validate before migration
+  ProviderCode nvarchar(40) // PROPOSED extension: validate before migration
+  JoinOpensAt datetime2 // PROPOSED extension: validate before migration
+  JoinClosesAt datetime2 // PROPOSED extension: validate before migration
+  CancellationReasonCode nvarchar(48) // PROPOSED extension: validate before migration
+  RecordingPolicyCode nvarchar(40) // PROPOSED extension: validate before migration
+  CreatedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table TrialBooking {
+  TrialId uniqueidentifier [pk, not null]
+  StudentId uniqueidentifier
+  BatchId uniqueidentifier
+  SessionId uniqueidentifier
+  Status nvarchar(24)
+  BookedAt datetime2
+  EligibilityPolicyVersion nvarchar(32) // PROPOSED extension: validate before migration
+  CancelledAt datetime2 // PROPOSED extension: validate before migration
+  AttendedAt datetime2 // PROPOSED extension: validate before migration
+  NoShowAt datetime2 // PROPOSED extension: validate before migration
+  ExpiredAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table SeatHold {
+  SeatHoldId uniqueidentifier [pk, not null]
+  StudentId uniqueidentifier
+  BatchId uniqueidentifier
+  OrderId uniqueidentifier
+  ExpiresAt datetime2
+  Status nvarchar(24)
+  HeldAt datetime2 // PROPOSED extension: validate before migration
+  ReleasedAt datetime2 // PROPOSED extension: validate before migration
+  HoldReasonCode nvarchar(40) // PROPOSED extension: validate before migration
+}
+
+Table Enrollment {
+  EnrollmentId uniqueidentifier [pk, not null]
+  StudentId uniqueidentifier
+  BatchId uniqueidentifier
+  EntitlementId uniqueidentifier
+  TrialId uniqueidentifier
+  Status nvarchar(24)
+  CreatedAt datetime2 // PROPOSED extension: validate before migration
+  ActivatedAt datetime2 // PROPOSED extension: validate before migration
+  AccessEndsAt datetime2 // PROPOSED extension: validate before migration
+  CancelledAt datetime2 // PROPOSED extension: validate before migration
+  CancellationReasonCode nvarchar(48) // PROPOSED extension: validate before migration
+}
+
+Table Attendance {
+  AttendanceId uniqueidentifier [pk, not null]
+  SessionId uniqueidentifier
+  StudentId uniqueidentifier
+  JoinedAt datetime2
+  LeftAt datetime2
+  Status nvarchar(24)
+  AttendanceSource nvarchar(24) // PROPOSED extension: validate before migration
+  CorrectedByUserId uniqueidentifier // PROPOSED extension: validate before migration
+  CorrectionReason nvarchar(200) // PROPOSED extension: validate before migration
+  UpdatedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table LearningResource {
+  ResourceId uniqueidentifier [pk, not null]
+  ClassId uniqueidentifier
+  OwnerTeacherId uniqueidentifier
+  Title nvarchar(200)
+  Visibility nvarchar(24)
+  Status nvarchar(24)
+  Description nvarchar(500) // PROPOSED extension: validate before migration
+  MediumCode nvarchar(8) // PROPOSED extension: validate before migration
+  SubjectId uniqueidentifier // PROPOSED extension: validate before migration
+  PublishedAt datetime2 // PROPOSED extension: validate before migration
+  CreatedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table ResourceVersion {
+  ResourceVersionId uniqueidentifier [pk, not null]
+  ResourceId uniqueidentifier
+  MediaAssetId uniqueidentifier
+  VersionNo int
+  Status nvarchar(24)
+  OriginalFilename nvarchar(255) // PROPOSED extension: validate before migration
+  ChecksumSha256 char(64) // PROPOSED extension: validate before migration
+  UploadedAt datetime2 // PROPOSED extension: validate before migration
+  PublishedAt datetime2 // PROPOSED extension: validate before migration
+  ArchivedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table Offer {
+  OfferId uniqueidentifier [pk, not null]
+  OfferType nvarchar(32)
+  Name nvarchar(160)
+  Amount decimal(18,2)
+  Currency char(3)
+  Status nvarchar(24)
+  StartsAt datetime2 // PROPOSED extension: validate before migration
+  EndsAt datetime2 // PROPOSED extension: validate before migration
+  TaxInclusive bit // PROPOSED extension: validate before migration
+  VersionNo int // PROPOSED extension: validate before migration
+}
+
+Table OfferClassBatch {
+  OfferClassBatchId uniqueidentifier [pk, not null]
+  OfferId uniqueidentifier [unique]
+  BatchId uniqueidentifier
+  IsActive bit // PROPOSED extension: validate before migration
+  AddedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table XactPackage {
+  PackageId uniqueidentifier [pk, not null]
+  Code nvarchar(50) [unique]
+  AccessDays int
+  MockAllowance int
+  Status nvarchar(24)
+  DisplayName nvarchar(150) // PROPOSED extension: validate before migration
+  Description nvarchar(500) // PROPOSED extension: validate before migration
+  FeatureFlagsJson nvarchar(max) // PROPOSED extension: validate before migration
+  CreatedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table OfferXactPackage {
+  OfferXactPackageId uniqueidentifier [pk, not null]
+  OfferId uniqueidentifier [unique]
+  PackageId uniqueidentifier
+  IsActive bit // PROPOSED extension: validate before migration
+  AddedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table OrderHeader {
+  OrderId uniqueidentifier [pk, not null]
+  StudentId uniqueidentifier
+  Reference nvarchar(80) [unique]
+  TotalAmount decimal(18,2)
+  Currency char(3)
+  Status nvarchar(24)
+  SubtotalAmount decimal(18,2) // PROPOSED extension: validate before migration
+  DiscountAmount decimal(18,2) // PROPOSED extension: validate before migration
+  TaxAmount decimal(18,2) // PROPOSED extension: validate before migration
+  IdempotencyKey nvarchar(120) // PROPOSED extension: validate before migration
+  CreatedAt datetime2 // PROPOSED extension: validate before migration
+  PaidAt datetime2 // PROPOSED extension: validate before migration
+  CustomerSnapshotRef nvarchar(256) // PROPOSED extension: validate before migration
+}
+
+Table OrderItem {
+  OrderItemId uniqueidentifier [pk, not null]
+  OrderId uniqueidentifier
+  OfferId uniqueidentifier
+  Amount decimal(18,2)
+  Currency char(3)
+  Status nvarchar(24)
+  ItemType nvarchar(32) // PROPOSED extension: validate before migration
+  Quantity int // PROPOSED extension: validate before migration
+  UnitPrice decimal(18,2) // PROPOSED extension: validate before migration
+  TaxAmount decimal(18,2) // PROPOSED extension: validate before migration
+  RefundedAmount decimal(18,2) // PROPOSED extension: validate before migration
+  DescriptionSnapshot nvarchar(255) // PROPOSED extension: validate before migration
+}
+
+Table PaymentAttempt {
+  PaymentAttemptId uniqueidentifier [pk, not null]
+  OrderId uniqueidentifier
+  Provider nvarchar(40)
+  ProviderRef nvarchar(120)
+  Status nvarchar(24)
+  CreatedAt datetime2
+  Amount decimal(18,2) // PROPOSED extension: validate before migration
+  Currency nvarchar(3) // PROPOSED extension: validate before migration
+  MethodCode nvarchar(40) // PROPOSED extension: validate before migration
+  InitiatedAt datetime2 // PROPOSED extension: validate before migration
+  VerifiedAt datetime2 // PROPOSED extension: validate before migration
+  FailureCode nvarchar(48) // PROPOSED extension: validate before migration
+  IdempotencyKey nvarchar(120) // PROPOSED extension: validate before migration
+}
+
+Table PaymentWebhookEvent {
+  WebhookId uniqueidentifier [pk, not null]
+  Provider nvarchar(40)
+  ProviderEventId nvarchar(120)
+  PaymentAttemptId uniqueidentifier
+  Verified bit
+  ReceivedAt datetime2
+  EventStatus nvarchar(24) // PROPOSED extension: validate before migration
+  PayloadHash char(64) // PROPOSED extension: validate before migration
+  SignatureVerifiedAt datetime2 // PROPOSED extension: validate before migration
+  ProcessedAt datetime2 // PROPOSED extension: validate before migration
+  FailureReasonCode nvarchar(48) // PROPOSED extension: validate before migration
+  indexes {
+    (Provider, ProviderEventId) [unique]
+  }
+}
+
+Table Entitlement {
+  EntitlementId uniqueidentifier [pk, not null]
+  OrderItemId uniqueidentifier
+  StudentId uniqueidentifier
+  ScopeType nvarchar(24)
+  ValidFrom datetime2
+  ValidUntil datetime2
+  Status nvarchar(24)
+  ScopeId uniqueidentifier // PROPOSED extension: validate before migration
+  AccessPolicyVersion nvarchar(32) // PROPOSED extension: validate before migration
+  RevokedAt datetime2 // PROPOSED extension: validate before migration
+  GrantedAt datetime2 // PROPOSED extension: validate before migration
+  RevocationReasonCode nvarchar(48) // PROPOSED extension: validate before migration
+}
+
+Table Refund {
+  RefundId uniqueidentifier [pk, not null]
+  OrderItemId uniqueidentifier
+  PaymentAttemptId uniqueidentifier
+  Amount decimal(18,2)
+  Status nvarchar(24)
+  ApprovedByUserId uniqueidentifier
+  ReasonCode nvarchar(48) // PROPOSED extension: validate before migration
+  RequestedByUserId uniqueidentifier // PROPOSED extension: validate before migration
+  RequestedAt datetime2 // PROPOSED extension: validate before migration
+  DecisionAt datetime2 // PROPOSED extension: validate before migration
+  ProviderRefundRef nvarchar(160) // PROPOSED extension: validate before migration
+  ProcessedAt datetime2 // PROPOSED extension: validate before migration
+  DecisionReasonRef nvarchar(256) // PROPOSED extension: validate before migration
+}
+
+Table LedgerTransaction {
+  LedgerTransactionId uniqueidentifier [pk, not null]
+  OrderId uniqueidentifier
+  RefundId uniqueidentifier
+  Reference nvarchar(80) [unique]
+  OccurredAt datetime2
+  TransactionType nvarchar(32) // PROPOSED extension: validate before migration
+  Currency nvarchar(3) // PROPOSED extension: validate before migration
+  CreatedAt datetime2 // PROPOSED extension: validate before migration
+  IdempotencyKey nvarchar(120) // PROPOSED extension: validate before migration
+}
+
+Table LedgerEntry {
+  LedgerEntryId uniqueidentifier [pk, not null]
+  LedgerTransactionId uniqueidentifier
+  OrderItemId uniqueidentifier
+  RefundId uniqueidentifier
+  AccountCode nvarchar(40)
+  Debit decimal(18,2)
+  Credit decimal(18,2)
+  OccurredAt datetime2
+  Currency nvarchar(3) // PROPOSED extension: validate before migration
+  EntryMemo nvarchar(255) // PROPOSED extension: validate before migration
+  ReversalReference nvarchar(120) // PROPOSED extension: validate before migration
+}
+
+Table TeacherEarning {
+  EarningId uniqueidentifier [pk, not null]
+  EnrollmentId uniqueidentifier
+  TeacherId uniqueidentifier
+  Gross decimal(18,2)
+  Commission decimal(18,2)
+  Net decimal(18,2)
+  Status nvarchar(24)
+  CommissionRate decimal(7,4) // PROPOSED extension: validate before migration
+  GatewayFeeShare decimal(18,2) // PROPOSED extension: validate before migration
+  Currency nvarchar(3) // PROPOSED extension: validate before migration
+  CalculatedAt datetime2 // PROPOSED extension: validate before migration
+  ApprovedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table PayoutBatch {
+  PayoutBatchId uniqueidentifier [pk, not null]
+  ApprovedByUserId uniqueidentifier
+  Status nvarchar(24)
+  ApprovedAt datetime2
+  Currency nvarchar(3) // PROPOSED extension: validate before migration
+  TotalAmount decimal(18,2) // PROPOSED extension: validate before migration
+  ScheduledAt datetime2 // PROPOSED extension: validate before migration
+  ReleasedAt datetime2 // PROPOSED extension: validate before migration
+  ProviderBatchRef nvarchar(160) // PROPOSED extension: validate before migration
+  FailureReasonCode nvarchar(48) // PROPOSED extension: validate before migration
+}
+
+Table PayoutItem {
+  PayoutItemId uniqueidentifier [pk, not null]
+  PayoutBatchId uniqueidentifier
+  EarningId uniqueidentifier
+  Amount decimal(18,2)
+  BankReference nvarchar(120)
+  Status nvarchar(24)
+  PaidAt datetime2 // PROPOSED extension: validate before migration
+  FailureCode nvarchar(48) // PROPOSED extension: validate before migration
+  PayeeSnapshotRef nvarchar(256) // PROPOSED extension: validate before migration
+}
+
+Table PaperSource {
+  PaperSourceId uniqueidentifier [pk, not null]
+  ExamYear int
+  SubjectId uniqueidentifier
+  MediumCode nvarchar(8)
+  RightsStatus nvarchar(24)
+  Attribution nvarchar(250)
+  PaperCode nvarchar(48) // PROPOSED extension: validate before migration
+  PaperType nvarchar(32) // PROPOSED extension: validate before migration
+  SourceDocumentRef nvarchar(256) // PROPOSED extension: validate before migration
+  RightsEvidenceRef nvarchar(256) // PROPOSED extension: validate before migration
+  RightsVerifiedAt datetime2 // PROPOSED extension: validate before migration
+  ImportBatchRef nvarchar(160) // PROPOSED extension: validate before migration
+}
+
+Table QuestionConcept {
+  QuestionId uniqueidentifier [pk, not null]
+  PaperSourceId uniqueidentifier
+  SyllabusId uniqueidentifier
+  TopicId uniqueidentifier
+  Difficulty nvarchar(16)
+  ApprovalStatus nvarchar(24)
+  SourceQuestionNumber nvarchar(16) // PROPOSED extension: validate before migration
+  Marks decimal(8,2) // PROPOSED extension: validate before migration
+  TagCodesJson nvarchar(max) // PROPOSED extension: validate before migration
+  CreatedAt datetime2 // PROPOSED extension: validate before migration
+  UpdatedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table CanonicalOption {
+  CanonicalOptionId uniqueidentifier [pk, not null]
+  QuestionId uniqueidentifier
+  OptionKey nvarchar(8)
+  IsActive bit // PROPOSED extension: validate before migration
+  CreatedAt datetime2 // PROPOSED extension: validate before migration
+  indexes {
+    (QuestionId, OptionKey) [unique]
+  }
+}
+
+Table QuestionTranslation {
+  TranslationId uniqueidentifier [pk, not null]
+  QuestionId uniqueidentifier
+  MediumCode nvarchar(8)
+  VersionNo int
+  ContentRef nvarchar(256)
+  Status nvarchar(24)
+  ApprovedByUserId uniqueidentifier // PROPOSED extension: validate before migration
+  ApprovedAt datetime2 // PROPOSED extension: validate before migration
+  PublishedAt datetime2 // PROPOSED extension: validate before migration
+  ContentChecksum char(64) // PROPOSED extension: validate before migration
+  ReviewerCommentRef nvarchar(256) // PROPOSED extension: validate before migration
+  indexes {
+    (QuestionId, MediumCode, VersionNo) [unique]
+  }
+}
+
+Table TranslatedOption {
+  TranslatedOptionId uniqueidentifier [pk, not null]
+  TranslationId uniqueidentifier
+  CanonicalOptionId uniqueidentifier
+  DisplayOrder smallint
+  TextRef nvarchar(256)
+  ContentFormat nvarchar(24) // PROPOSED extension: validate before migration
+  MathMarkupRef nvarchar(256) // PROPOSED extension: validate before migration
+  CreatedAt datetime2 // PROPOSED extension: validate before migration
+  indexes {
+    (TranslationId, CanonicalOptionId) [unique]
+    (TranslationId, DisplayOrder) [unique]
+  }
+}
+
+Table QuestionMedia {
+  QuestionMediaId uniqueidentifier [pk, not null]
+  TranslationId uniqueidentifier
+  MediaAssetId uniqueidentifier
+  DisplayOrder smallint
+  AltTextRef nvarchar(256)
+  CaptionRef nvarchar(256) // PROPOSED extension: validate before migration
+  MediaRole nvarchar(32) // PROPOSED extension: validate before migration
+}
+
+Table AnswerKeyVersion {
+  AnswerKeyId uniqueidentifier [pk, not null]
+  QuestionId uniqueidentifier
+  CorrectCanonicalOptionId uniqueidentifier
+  VersionNo int
+  ApprovedByUserId uniqueidentifier
+  Status nvarchar(24)
+  ApprovedAt datetime2 // PROPOSED extension: validate before migration
+  JustificationRef nvarchar(256) // PROPOSED extension: validate before migration
+  IsCurrent bit // PROPOSED extension: validate before migration
+  CreatedAt datetime2 // PROPOSED extension: validate before migration
+  indexes {
+    (QuestionId, VersionNo) [unique]
+  }
+}
+
+Table ExplanationText {
+  ExplanationTextId uniqueidentifier [pk, not null]
+  TranslationId uniqueidentifier
+  AnswerKeyId uniqueidentifier
+  VersionNo int
+  BodyRef nvarchar(256)
+  Status nvarchar(24)
+  ReviewedByUserId uniqueidentifier // PROPOSED extension: validate before migration
+  ReviewedAt datetime2 // PROPOSED extension: validate before migration
+  PublishedAt datetime2 // PROPOSED extension: validate before migration
+  RichTextFormat nvarchar(24) // PROPOSED extension: validate before migration
+}
+
+Table MediaAsset {
+  MediaAssetId uniqueidentifier [pk, not null]
+  OwnerUserId uniqueidentifier
+  StorageKey nvarchar(256)
+  ContentType nvarchar(80)
+  ProcessingStatus nvarchar(24)
+  Visibility nvarchar(24)
+  ByteSize bigint // PROPOSED extension: validate before migration
+  ChecksumSha256 char(64) // PROPOSED extension: validate before migration
+  OriginalFilename nvarchar(255) // PROPOSED extension: validate before migration
+  DurationSeconds int // PROPOSED extension: validate before migration
+  CreatedAt datetime2 // PROPOSED extension: validate before migration
+  PublishedAt datetime2 // PROPOSED extension: validate before migration
+  TranscodeJobRef nvarchar(160) // PROPOSED extension: validate before migration
+}
+
+Table ExplanationVideo {
+  ExplanationVideoId uniqueidentifier [pk, not null]
+  TranslationId uniqueidentifier
+  MediaAssetId uniqueidentifier
+  SubmittedByTeacherId uniqueidentifier
+  MediumCode nvarchar(8)
+  ReviewStatus nvarchar(24)
+  SubmittedAt datetime2 // PROPOSED extension: validate before migration
+  ReviewedByUserId uniqueidentifier // PROPOSED extension: validate before migration
+  ApprovedAt datetime2 // PROPOSED extension: validate before migration
+  PublishedAt datetime2 // PROPOSED extension: validate before migration
+  SpokenLanguageCode nvarchar(8) // PROPOSED extension: validate before migration
+  SubtitleAssetRef nvarchar(256) // PROPOSED extension: validate before migration
+  RightsStatus nvarchar(24) // PROPOSED extension: validate before migration
+}
+
+Table ContentReviewEvent {
+  ReviewEventId uniqueidentifier [pk, not null]
+  TranslationId uniqueidentifier
+  VideoId uniqueidentifier
+  ReviewerUserId uniqueidentifier
+  Decision nvarchar(24)
+  ReviewedAt datetime2
+  PreviousStatus nvarchar(24) // PROPOSED extension: validate before migration
+  NewStatus nvarchar(24) // PROPOSED extension: validate before migration
+  ReviewNotesRef nvarchar(256) // PROPOSED extension: validate before migration
+}
+
+Table MockPreset {
+  PresetId uniqueidentifier [pk, not null]
+  SubjectId uniqueidentifier
+  QuestionCount int
+  DurationMinutes int
+  DifficultyPolicy nvarchar(60)
+  Status nvarchar(24)
+  DisplayName nvarchar(150) // PROPOSED extension: validate before migration
+  RetakeLimit int // PROPOSED extension: validate before migration
+  MarksPerCorrect decimal(8,2) // PROPOSED extension: validate before migration
+  MarksPerIncorrect decimal(8,2) // PROPOSED extension: validate before migration
+  PublishedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table MockExam {
+  MockExamId uniqueidentifier [pk, not null]
+  StudentId uniqueidentifier
+  PresetId uniqueidentifier
+  SubjectId uniqueidentifier
+  PaperSourceId uniqueidentifier
+  ExamMode nvarchar(24)
+  MediumCode nvarchar(8)
+  Status nvarchar(24)
+  CreatedAt datetime2
+  DifficultyMixJson nvarchar(max) // PROPOSED extension: validate before migration
+  TimeLimitSeconds int // PROPOSED extension: validate before migration
+  AttemptLimit int // PROPOSED extension: validate before migration
+  GeneratedAt datetime2 // PROPOSED extension: validate before migration
+  ExpiresAt datetime2 // PROPOSED extension: validate before migration
+  ScoringPolicyVersion nvarchar(32) // PROPOSED extension: validate before migration
+  ItemCount int // PROPOSED extension: validate before migration
+}
+
+Table MockExamTopic {
+  MockExamTopicId uniqueidentifier [pk, not null]
+  MockExamId uniqueidentifier
+  TopicId uniqueidentifier
+  QuestionWeight decimal(5,2) // PROPOSED extension: validate before migration
+  SelectedAt datetime2 // PROPOSED extension: validate before migration
+  indexes {
+    (MockExamId, TopicId) [unique]
+  }
+}
+
+Table MockExamItem {
+  ExamItemId uniqueidentifier [pk, not null]
+  MockExamId uniqueidentifier
+  TranslationId uniqueidentifier
+  AnswerKeyId uniqueidentifier
+  ItemOrder smallint
+  Marks decimal(8,2) // PROPOSED extension: validate before migration
+  ContentSnapshotHash char(64) // PROPOSED extension: validate before migration
+  CreatedAt datetime2 // PROPOSED extension: validate before migration
+  indexes {
+    (MockExamId, ItemOrder) [unique]
+    (MockExamId, TranslationId) [unique]
+  }
+}
+
+Table ExamAttempt {
+  AttemptId uniqueidentifier [pk, not null]
+  StudentId uniqueidentifier
+  MockExamId uniqueidentifier
+  AssignmentRecipientId uniqueidentifier
+  StartedAt datetime2
+  SubmittedAt datetime2
+  Status nvarchar(24)
+  LastAutosaveAt datetime2 // PROPOSED extension: validate before migration
+  ExpiresAt datetime2 // PROPOSED extension: validate before migration
+  TimeSpentSeconds int // PROPOSED extension: validate before migration
+  SubmittedReasonCode nvarchar(40) // PROPOSED extension: validate before migration
+  AttemptNumber int // PROPOSED extension: validate before migration
+  GradingVersion int // PROPOSED extension: validate before migration
+}
+
+Table AttemptAnswer {
+  AttemptAnswerId uniqueidentifier [pk, not null]
+  AttemptId uniqueidentifier
+  ExamItemId uniqueidentifier
+  TeacherPaperItemId uniqueidentifier
+  CanonicalOptionId uniqueidentifier
+  SavedAt datetime2
+  ResponseState nvarchar(24) // PROPOSED extension: validate before migration
+  SaveSequence int // PROPOSED extension: validate before migration
+  IsFlagged bit // PROPOSED extension: validate before migration
+  OptionSnapshotRef nvarchar(256) // PROPOSED extension: validate before migration
+}
+
+Table ExamResult {
+  ResultId uniqueidentifier [pk, not null]
+  AttemptId uniqueidentifier [unique]
+  ScoringPolicyVersion nvarchar(24)
+  CorrectCount int
+  IncorrectCount int
+  UnansweredCount int
+  Score decimal(10,2)
+  FinalizedAt datetime2
+  TotalQuestions int // PROPOSED extension: validate before migration
+  MaximumScore decimal(10,2) // PROPOSED extension: validate before migration
+  Percentage decimal(6,2) // PROPOSED extension: validate before migration
+  TopicBreakdownRef nvarchar(256) // PROPOSED extension: validate before migration
+  RegradedAt datetime2 // PROPOSED extension: validate before migration
+  IsFinal bit // PROPOSED extension: validate before migration
+}
+
+Table TeacherPaper {
+  TeacherPaperId uniqueidentifier [pk, not null]
+  TeacherId uniqueidentifier
+  SubjectId uniqueidentifier
+  Status nvarchar(24)
+  CreatedAt datetime2
+  Title nvarchar(220) // PROPOSED extension: validate before migration
+  Description nvarchar(500) // PROPOSED extension: validate before migration
+  UpdatedAt datetime2 // PROPOSED extension: validate before migration
+  ArchivedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table TeacherPaperVersion {
+  PaperVersionId uniqueidentifier [pk, not null]
+  TeacherPaperId uniqueidentifier
+  VersionNo int
+  Status nvarchar(24)
+  PublishedAt datetime2
+  TotalQuestions int // PROPOSED extension: validate before migration
+  DurationMinutes int // PROPOSED extension: validate before migration
+  ScoringPolicyVersion nvarchar(32) // PROPOSED extension: validate before migration
+  PublishedByUserId uniqueidentifier // PROPOSED extension: validate before migration
+  CreatedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table TeacherPaperItem {
+  TeacherPaperItemId uniqueidentifier [pk, not null]
+  PaperVersionId uniqueidentifier
+  TranslationId uniqueidentifier
+  AnswerKeyId uniqueidentifier
+  ItemOrder smallint
+  Marks decimal(8,2) // PROPOSED extension: validate before migration
+  ContentSnapshotHash char(64) // PROPOSED extension: validate before migration
+}
+
+Table Assignment {
+  AssignmentId uniqueidentifier [pk, not null]
+  PaperVersionId uniqueidentifier
+  TeacherId uniqueidentifier
+  BatchId uniqueidentifier
+  OpensAt datetime2
+  DueAt datetime2
+  AttemptLimit int
+  Title nvarchar(200) // PROPOSED extension: validate before migration
+  InstructionsRef nvarchar(256) // PROPOSED extension: validate before migration
+  TimeLimitMinutes int // PROPOSED extension: validate before migration
+  AllowLate bit // PROPOSED extension: validate before migration
+  Status nvarchar(24) // PROPOSED extension: validate before migration
+  CreatedAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table AssignmentRecipient {
+  AssignmentRecipientId uniqueidentifier [pk, not null]
+  AssignmentId uniqueidentifier
+  StudentId uniqueidentifier
+  AccessStatus nvarchar(24)
+  AssignedAt datetime2
+  StartedAt datetime2 // PROPOSED extension: validate before migration
+  SubmittedAt datetime2 // PROPOSED extension: validate before migration
+  LastNotifiedAt datetime2 // PROPOSED extension: validate before migration
+  StatusReasonCode nvarchar(48) // PROPOSED extension: validate before migration
+  indexes {
+    (AssignmentId, StudentId) [unique]
+  }
+}
+
+Table Notification {
+  NotificationId uniqueidentifier [pk, not null]
+  UserId uniqueidentifier
+  EventCode nvarchar(48)
+  PayloadRef nvarchar(256)
+  Status nvarchar(24)
+  CreatedAt datetime2
+  TemplateCode nvarchar(64) // PROPOSED extension: validate before migration
+  MediumCode nvarchar(8) // PROPOSED extension: validate before migration
+  ReadAt datetime2 // PROPOSED extension: validate before migration
+  ExpiresAt datetime2 // PROPOSED extension: validate before migration
+}
+
+Table NotificationDelivery {
+  DeliveryId uniqueidentifier [pk, not null]
+  NotificationId uniqueidentifier
+  Channel nvarchar(16)
+  ProviderRef nvarchar(120)
+  Status nvarchar(24)
+  AttemptCount int
+  NextRetryAt datetime2 // PROPOSED extension: validate before migration
+  LastAttemptAt datetime2 // PROPOSED extension: validate before migration
+  DeliveredAt datetime2 // PROPOSED extension: validate before migration
+  FailureCode nvarchar(48) // PROPOSED extension: validate before migration
+}
+
+Table OutboxMessage {
+  OutboxId uniqueidentifier [pk, not null]
+  OwningModule nvarchar(32)
+  EventType nvarchar(60)
+  AggregateId uniqueidentifier
+  PayloadRef nvarchar(256)
+  ProcessedAt datetime2
+  OccurredAt datetime2 // PROPOSED extension: validate before migration
+  PublishedAt datetime2 // PROPOSED extension: validate before migration
+  RetryCount int // PROPOSED extension: validate before migration
+  NextAttemptAt datetime2 // PROPOSED extension: validate before migration
+  CorrelationId nvarchar(100) // PROPOSED extension: validate before migration
+  LastErrorRef nvarchar(256) // PROPOSED extension: validate before migration
+}
+
+Table AuditEvent {
+  AuditId uniqueidentifier [pk, not null]
+  ActorUserId uniqueidentifier
+  Action nvarchar(64)
+  EntityType nvarchar(64)
+  EntityId uniqueidentifier
+  OccurredAt datetime2
+  RestrictedMetaRef nvarchar(256)
+  CorrelationId nvarchar(100) // PROPOSED extension: validate before migration
+  IpAddressHash char(64) // PROPOSED extension: validate before migration
+  EventHash char(64) // PROPOSED extension: validate before migration
+  OutcomeCode nvarchar(24) // PROPOSED extension: validate before migration
+  SourceModule nvarchar(40) // PROPOSED extension: validate before migration
+}
+
+Ref: UserAccount.UserId < UserRole.UserId
+Ref: Role.RoleId < UserRole.RoleId
+Ref: UserAccount.UserId < StudentProfile.UserId
+Ref: Stream.StreamId < StudentProfile.StreamId
+Ref: StudentProfile.StudentId < GuardianContact.StudentId
+Ref: UserAccount.UserId < ConsentRecord.UserId
+Ref: GuardianContact.GuardianId < ConsentRecord.GuardianId
+Ref: UserAccount.UserId < TeacherProfile.UserId
+Ref: TeacherProfile.TeacherId < TeacherVerification.TeacherId
+Ref: UserAccount.UserId < TeacherVerification.ReviewerUserId
+Ref: TeacherProfile.TeacherId < TeacherSubject.TeacherId
+Ref: Subject.SubjectId < TeacherSubject.SubjectId
+Ref: UserAccount.UserId < IdentityCheck.UserId
+Ref: UserAccount.UserId < SafetyReport.ReporterUserId
+Ref: UserAccount.UserId < SafetyReport.SubjectUserId
+Ref: UserAccount.UserId < SafetyReport.AssignedToUserId
+Ref: SafetyReport.ReportId < SafetyCaseEvent.ReportId
+Ref: UserAccount.UserId < SafetyCaseEvent.ActorUserId
+Ref: Stream.StreamId < StreamSubject.StreamId
+Ref: Subject.SubjectId < StreamSubject.SubjectId
+Ref: Subject.SubjectId < SyllabusVersion.SubjectId
+Ref: SyllabusVersion.SyllabusId < Topic.SyllabusId
+Ref: Topic.TopicId < Topic.ParentTopicId
+Ref: TeacherProfile.TeacherId < ClassOffering.TeacherId
+Ref: Subject.SubjectId < ClassOffering.SubjectId
+Ref: SyllabusVersion.SyllabusId < ClassOffering.SyllabusId
+Ref: ClassOffering.ClassId < ClassBatch.ClassId
+Ref: ClassBatch.BatchId < ClassSchedule.BatchId
+Ref: ClassBatch.BatchId < LiveSession.BatchId
+Ref: StudentProfile.StudentId < TrialBooking.StudentId
+Ref: ClassBatch.BatchId < TrialBooking.BatchId
+Ref: LiveSession.SessionId < TrialBooking.SessionId
+Ref: StudentProfile.StudentId < SeatHold.StudentId
+Ref: ClassBatch.BatchId < SeatHold.BatchId
+Ref: OrderHeader.OrderId < SeatHold.OrderId
+Ref: StudentProfile.StudentId < Enrollment.StudentId
+Ref: ClassBatch.BatchId < Enrollment.BatchId
+Ref: Entitlement.EntitlementId < Enrollment.EntitlementId
+Ref: TrialBooking.TrialId < Enrollment.TrialId
+Ref: LiveSession.SessionId < Attendance.SessionId
+Ref: StudentProfile.StudentId < Attendance.StudentId
+Ref: ClassOffering.ClassId < LearningResource.ClassId
+Ref: TeacherProfile.TeacherId < LearningResource.OwnerTeacherId
+Ref: LearningResource.ResourceId < ResourceVersion.ResourceId
+Ref: MediaAsset.MediaAssetId < ResourceVersion.MediaAssetId
+Ref: Offer.OfferId < OfferClassBatch.OfferId
+Ref: ClassBatch.BatchId < OfferClassBatch.BatchId
+Ref: Offer.OfferId < OfferXactPackage.OfferId
+Ref: XactPackage.PackageId < OfferXactPackage.PackageId
+Ref: StudentProfile.StudentId < OrderHeader.StudentId
+Ref: OrderHeader.OrderId < OrderItem.OrderId
+Ref: Offer.OfferId < OrderItem.OfferId
+Ref: OrderHeader.OrderId < PaymentAttempt.OrderId
+Ref: PaymentAttempt.PaymentAttemptId < PaymentWebhookEvent.PaymentAttemptId
+Ref: OrderItem.OrderItemId < Entitlement.OrderItemId
+Ref: StudentProfile.StudentId < Entitlement.StudentId
+Ref: OrderItem.OrderItemId < Refund.OrderItemId
+Ref: PaymentAttempt.PaymentAttemptId < Refund.PaymentAttemptId
+Ref: UserAccount.UserId < Refund.ApprovedByUserId
+Ref: OrderHeader.OrderId < LedgerTransaction.OrderId
+Ref: Refund.RefundId < LedgerTransaction.RefundId
+Ref: LedgerTransaction.LedgerTransactionId < LedgerEntry.LedgerTransactionId
+Ref: OrderItem.OrderItemId < LedgerEntry.OrderItemId
+Ref: Refund.RefundId < LedgerEntry.RefundId
+Ref: Enrollment.EnrollmentId < TeacherEarning.EnrollmentId
+Ref: TeacherProfile.TeacherId < TeacherEarning.TeacherId
+Ref: UserAccount.UserId < PayoutBatch.ApprovedByUserId
+Ref: PayoutBatch.PayoutBatchId < PayoutItem.PayoutBatchId
+Ref: TeacherEarning.EarningId < PayoutItem.EarningId
+Ref: Subject.SubjectId < PaperSource.SubjectId
+Ref: PaperSource.PaperSourceId < QuestionConcept.PaperSourceId
+Ref: SyllabusVersion.SyllabusId < QuestionConcept.SyllabusId
+Ref: Topic.TopicId < QuestionConcept.TopicId
+Ref: QuestionConcept.QuestionId < CanonicalOption.QuestionId
+Ref: QuestionConcept.QuestionId < QuestionTranslation.QuestionId
+Ref: QuestionTranslation.TranslationId < TranslatedOption.TranslationId
+Ref: CanonicalOption.CanonicalOptionId < TranslatedOption.CanonicalOptionId
+Ref: QuestionTranslation.TranslationId < QuestionMedia.TranslationId
+Ref: MediaAsset.MediaAssetId < QuestionMedia.MediaAssetId
+Ref: QuestionConcept.QuestionId < AnswerKeyVersion.QuestionId
+Ref: UserAccount.UserId < AnswerKeyVersion.ApprovedByUserId
+Ref: CanonicalOption.CanonicalOptionId < AnswerKeyVersion.CorrectCanonicalOptionId
+Ref: QuestionTranslation.TranslationId < ExplanationText.TranslationId
+Ref: AnswerKeyVersion.AnswerKeyId < ExplanationText.AnswerKeyId
+Ref: UserAccount.UserId < MediaAsset.OwnerUserId
+Ref: QuestionTranslation.TranslationId < ExplanationVideo.TranslationId
+Ref: MediaAsset.MediaAssetId < ExplanationVideo.MediaAssetId
+Ref: TeacherProfile.TeacherId < ExplanationVideo.SubmittedByTeacherId
+Ref: QuestionTranslation.TranslationId < ContentReviewEvent.TranslationId
+Ref: ExplanationVideo.ExplanationVideoId < ContentReviewEvent.VideoId
+Ref: UserAccount.UserId < ContentReviewEvent.ReviewerUserId
+Ref: Subject.SubjectId < MockPreset.SubjectId
+Ref: StudentProfile.StudentId < MockExam.StudentId
+Ref: MockPreset.PresetId < MockExam.PresetId
+Ref: Subject.SubjectId < MockExam.SubjectId
+Ref: PaperSource.PaperSourceId < MockExam.PaperSourceId
+Ref: MockExam.MockExamId < MockExamTopic.MockExamId
+Ref: Topic.TopicId < MockExamTopic.TopicId
+Ref: MockExam.MockExamId < MockExamItem.MockExamId
+Ref: QuestionTranslation.TranslationId < MockExamItem.TranslationId
+Ref: AnswerKeyVersion.AnswerKeyId < MockExamItem.AnswerKeyId
+Ref: StudentProfile.StudentId < ExamAttempt.StudentId
+Ref: MockExam.MockExamId < ExamAttempt.MockExamId
+Ref: AssignmentRecipient.AssignmentRecipientId < ExamAttempt.AssignmentRecipientId
+Ref: ExamAttempt.AttemptId < AttemptAnswer.AttemptId
+Ref: MockExamItem.ExamItemId < AttemptAnswer.ExamItemId
+Ref: TeacherPaperItem.TeacherPaperItemId < AttemptAnswer.TeacherPaperItemId
+Ref: CanonicalOption.CanonicalOptionId < AttemptAnswer.CanonicalOptionId
+Ref: ExamAttempt.AttemptId < ExamResult.AttemptId
+Ref: TeacherProfile.TeacherId < TeacherPaper.TeacherId
+Ref: Subject.SubjectId < TeacherPaper.SubjectId
+Ref: TeacherPaper.TeacherPaperId < TeacherPaperVersion.TeacherPaperId
+Ref: TeacherPaperVersion.PaperVersionId < TeacherPaperItem.PaperVersionId
+Ref: QuestionTranslation.TranslationId < TeacherPaperItem.TranslationId
+Ref: AnswerKeyVersion.AnswerKeyId < TeacherPaperItem.AnswerKeyId
+Ref: TeacherPaperVersion.PaperVersionId < Assignment.PaperVersionId
+Ref: TeacherProfile.TeacherId < Assignment.TeacherId
+Ref: ClassBatch.BatchId < Assignment.BatchId
+Ref: Assignment.AssignmentId < AssignmentRecipient.AssignmentId
+Ref: StudentProfile.StudentId < AssignmentRecipient.StudentId
+Ref: UserAccount.UserId < Notification.UserId
+Ref: Notification.NotificationId < NotificationDelivery.NotificationId
+Ref: UserAccount.UserId < AuditEvent.ActorUserId
+Ref: UserAccount.UserId < UserRole.AssignedByUserId // PROPOSED
+Ref: UserAccount.UserId < ConsentRecord.VerifiedByUserId // PROPOSED
+Ref: UserAccount.UserId < Attendance.CorrectedByUserId // PROPOSED
+Ref: Subject.SubjectId < LearningResource.SubjectId // PROPOSED
+Ref: UserAccount.UserId < Refund.RequestedByUserId // PROPOSED
+Ref: UserAccount.UserId < QuestionTranslation.ApprovedByUserId // PROPOSED
+Ref: UserAccount.UserId < ExplanationText.ReviewedByUserId // PROPOSED
+Ref: UserAccount.UserId < ExplanationVideo.ReviewedByUserId // PROPOSED
+Ref: UserAccount.UserId < TeacherPaperVersion.PublishedByUserId // PROPOSED
