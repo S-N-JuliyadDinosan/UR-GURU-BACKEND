@@ -5,8 +5,11 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <ProjectReference Include="../../src/BuildingBlocks/URGuru.BuildingBlocks.csproj" />
+    <ProjectReference Include="../../src/URGuru.Api/URGuru.Api.csproj" />
   </ItemGroup>
 </Project>

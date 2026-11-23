@@ -1,5 +1,7 @@
-# SECURITY WARNING — starter only
+# Deployment readiness
 
-This repository is not suitable for real students/teachers or accepting payments. It has **no implemented login/registration or real DB**, no class or XACT business endpoints, no resource-level authorization policies, no webhook validation, no content moderation, and no effective background dispatch. It only contains basic JWT middleware configuration and liveness checks.
+The backend now has local login, email verification, sessions, MFA, profile and verification APIs, and encrypted local evidence storage. It has not been approved for real student or teacher data or payments.
 
-Do not deploy a student-facing system until BRD/ERD and legal/privacy sign-offs, vulnerability scanning, identity proofing model, role & object authorization, student safeguarding, data retention and encryption, payment verification, audit and incident response are verified. Avoid assuming an NIC number's syntax proves identity; use approved verification process and data minimization. Store no personal data in logs. Keep this repo private by default.
+Before deployment, configure a durable protected key store, production JWT and challenge keys, SMTP, and a private evidence volume with backup and retention. Test SQL registration and migration rollback against a disposable SQL Server database. Add API rate limits, operational monitoring, audit retention, malware scanning for uploads, and provider-backed delivery checks. Verify privacy, safeguarding, and administrative access requirements with the project owners.
+
+The SMS verification routes IDE-011 and IDE-012 await a future SMS provider. The payment, class, and XACT features are outside the current IDE/PRO tracker slice.

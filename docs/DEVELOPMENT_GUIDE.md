@@ -15,15 +15,14 @@
 - No circular module project references; favor contracts and event messages.
 - No direct cross-module writes to DB tables.
 
-## Current starter behavior
-- All 14 modules are registered via `Add<Name>Module()` in API `Program.cs`. This proves composition wiring only.
-- No domain/business controllers or admin endpoints exist.
-- Worker logs a placeholder warning, then sleeps until shutdown. No fake outbox dispatch.
-- EF Core package references are present but **no DbContexts/migrations are created**. This prevents generating the wrong 70-table database while ERD remains under review.
-- Do not treat API `/health/live` as financial/provider/database readiness.
+## Current API and database
+- All 14 modules are registered. EF Core migrations created 71 ERD business tables and seven API support tables in the local development database.
+- IDE-001–010, IDE-013–030 and PRO-001–035 have HTTP routes. IDE-011/012 await the SMS provider selected for a future phase.
+- See [API setup and tracker status](API/README.md) for configuration, testing, and Swagger.
+- Worker dispatch is still a placeholder. Do not treat `/health/live` as database or provider readiness.
 
 ## Security-first implementation order
-1. External issuer decision, user registration, session/refresh and MFA policies.
+1. Local login, user registration, session/refresh and MFA policies.
 2. Role, teacher/student ownership and administrative permission checks.
 3. Consent, guardian/safeguarding evidence access and privileged audit.
 4. Database schema/constraints, backups, persistence encryption, secret store.

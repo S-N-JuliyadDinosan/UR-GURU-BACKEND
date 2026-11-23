@@ -1,5 +1,9 @@
-# ERD review candidate — DO NOT AUTO-MIGRATE
+# Database source and status
 
-`UR_GURU_Complete_ERD_v1.1.dbml` is copied from the previously generated **single complete proposed ERD**. It includes 70 tables, with additional proposed fields/relationships that have not been individually approved.
+The current business source is `UR_GURU_Full_Corrected_BRD_v6.2.2.pdf`. The proposed v1.2 diagram is `UR_GURU_ERD_v1.2_High_Resolution.png`; the reconciled, machine-readable model is `UR_GURU_Complete_ERD_v1.2_Reconciled.dbml`. See `SCHEMA_DECISIONS.md` for assumptions and the remaining visual audit.
 
-This scaffold intentionally does not create SQL tables or EF Core entity mappings. Before writing migrations, reconcile the DBML with the team's separately prepared ERD, decide ownership of cross-module FK boundaries, validate constraints and retention policies, and record reviewer sign-off.
+Fourteen module DbContexts and a cross-module integration context have EF Core migrations. The local `URGuru_Development` database has already been migrated; do not use `EnsureCreated` or recreate it to solve a startup problem. Follow `MIGRATION_GUIDE.md` for later schema changes.
+
+## Open BRD discrepancy
+
+BRD v6.2.2 replaces scheduled live trials with optional prerecorded demos. It explicitly removes `ClassOffering.TrialAvailable` and `ClassBatch.TrialCapacity`. Both columns still exist in the reconciled DBML, the Classes EF model and its initial migration. `PRO-020` and `PRO-021` also expose the trial fields. This is a schema and API contract correction, not a startup blocker. Before dropping columns from an existing database, inspect any stored values and create a reviewed follow-up migration. The BRD also leaves schema sign-off and some business constraints open.
