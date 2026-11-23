@@ -1,9 +1,14 @@
 using System.Text;
+using System.Security.Claims;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using URGuru.Api.Persistence;
+using URGuru.Api.Identity;
+using URGuru.Integrations.Abstractions;
+using URGuru.Modules.Profiles.Domain;
 using URGuru.BuildingBlocks.Core;
 using URGuru.BuildingBlocks.Security;
 using URGuru.Modules.Assessment;
@@ -25,6 +30,15 @@ using URGuru.Modules.Safeguarding;
 using URGuru.Modules.Community;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// The Windows Event Log provider can fail requests under non-admin development accounts.
+// Console/debug logging keeps local diagnostics available without requiring Event Log access.
+if (builder.Environment.IsDevelopment() && OperatingSystem.IsWindows())
+{
+    builder.Logging.ClearProviders();
+    builder.Logging.AddConsole();
+    builder.Logging.AddDebug();
+}
 
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
@@ -60,10 +74,24 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
 .AddEntityFrameworkStores<URGuruDbContext>()
 .AddDefaultTokenProviders();
 
+builder.Services.AddScoped<AuthService>();
+builder.Services.AddSingleton<IEmailNotificationSender, UnavailableIdentityEmailSender>();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
+        }));
+});
+
 // JWT Bearer Authentication & Token Validation
 var jwtSection = builder.Configuration.GetSection(JwtOptions.SectionName);
 builder.Services.Configure<JwtOptions>(jwtSection);
 var jwtOptions = jwtSection.Get<JwtOptions>() ?? new JwtOptions();
+builder.Services.AddSingleton(jwtOptions);
 
 // In non-development environments, a secure signing key and issuer/audience are mandatory
 if (!builder.Environment.IsDevelopment())
@@ -81,21 +109,29 @@ if (!builder.Environment.IsDevelopment())
 var signingKey = !string.IsNullOrWhiteSpace(jwtOptions.Key)
     ? Encoding.UTF8.GetBytes(jwtOptions.Key)
     : Encoding.UTF8.GetBytes("DEV_ONLY_INSECURE_SIGNING_KEY_CHANGE_IN_USER_SECRETS_1234567890!");
+if (signingKey.Length < 32 || string.IsNullOrWhiteSpace(jwtOptions.Issuer) ||
+    string.IsNullOrWhiteSpace(jwtOptions.Audience) || jwtOptions.ExpiryMinutes <= 0 ||
+    jwtOptions.RefreshTokenExpiryDays <= 0)
+    throw new InvalidOperationException("Valid Jwt issuer, audience, key and token lifetimes are required.");
+builder.Services.AddSingleton(new AuthTokenIssuer(jwtOptions, signingKey));
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
+        options.MapInboundClaims = false;
         options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
         options.SaveToken = true;
         options.TokenValidationParameters = new TokenValidationParameters
         {
-            ValidateIssuer = !string.IsNullOrWhiteSpace(jwtOptions.Issuer),
+            ValidateIssuer = true,
             ValidIssuer = jwtOptions.Issuer,
-            ValidateAudience = !string.IsNullOrWhiteSpace(jwtOptions.Audience),
+            ValidateAudience = true,
             ValidAudience = jwtOptions.Audience,
             ValidateIssuerSigningKey = true,
             IssuerSigningKey = new SymmetricSecurityKey(signingKey),
             ValidateLifetime = true,
+            NameClaimType = "sub",
+            RoleClaimType = "role",
             ClockSkew = TimeSpan.FromSeconds(30)
         };
 
@@ -106,7 +142,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             OnTokenValidated = async context =>
             {
                 var userManager = context.HttpContext.RequestServices.GetRequiredService<UserManager<ApplicationUser>>();
-                var userIdClaim = context.Principal?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+                var userIdClaim = context.Principal?.FindFirstValue("sub");
+                var sessionClaim = context.Principal?.FindFirstValue(AuthTokenIssuer.SessionClaim);
                 if (!Guid.TryParse(userIdClaim, out var userId))
                 {
                     context.Fail("Invalid token user identifier.");
@@ -114,11 +151,41 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 }
 
                 var user = await userManager.FindByIdAsync(userId.ToString());
-                if (user == null || !user.IsActive)
+                if (user == null || !user.IsActive || user.SuspendedAtUtc is not null ||
+                    !user.EmailConfirmed || await userManager.IsLockedOutAsync(user))
                 {
                     context.Fail("User account is inactive or suspended.");
                     return;
                 }
+                if (context.Principal?.FindFirstValue(AuthTokenIssuer.SecurityStampClaim) !=
+                    AuthTokenIssuer.HashSecurityStamp(user.SecurityStamp))
+                {
+                    context.Fail("Account security state changed.");
+                    return;
+                }
+                var currentRoles = await userManager.GetRolesAsync(user);
+                if (context.Principal?.FindAll("role").Any(claim => !currentRoles.Contains(claim.Value)) == true)
+                {
+                    context.Fail("Account roles changed.");
+                    return;
+                }
+                if (!Guid.TryParse(sessionClaim, out var sessionId))
+                {
+                    context.Fail("Missing session.");
+                    return;
+                }
+                var db = context.HttpContext.RequestServices.GetRequiredService<URGuruDbContext>();
+                var activeSession = await db.UserSessions.AnyAsync(s => s.Id == sessionId &&
+                    s.UserId == userId && s.RevokedAtUtc == null && s.ExpiresAtUtc > DateTimeOffset.UtcNow);
+                if (!activeSession)
+                {
+                    context.Fail("Session is inactive.");
+                    return;
+                }
+                if (context.Principal?.FindFirstValue(AuthTokenIssuer.TeacherVerifiedClaim) == "true" &&
+                    !await db.TeacherProfiles.AnyAsync(p => p.UserId == userId &&
+                        p.VerificationStatus == VerificationStatus.Approved))
+                    context.Fail("Teacher verification is no longer active.");
             }
         };
     });
@@ -136,10 +203,10 @@ builder.Services.AddAuthorization(options =>
         policy.RequireRole(UserRoles.Admin));
 
     options.AddPolicy(AuthorizationPolicies.ApprovedTeacher, policy =>
-        policy.RequireRole(UserRoles.Teacher).RequireClaim("TeacherVerified", "true"));
+        policy.RequireRole(UserRoles.Teacher).RequireClaim(AuthTokenIssuer.TeacherVerifiedClaim, "true"));
 
     options.AddPolicy(AuthorizationPolicies.ActiveUser, policy =>
-        policy.RequireAuthenticatedUser().RequireClaim("IsActive", "true"));
+        policy.RequireAuthenticatedUser().RequireClaim(AuthTokenIssuer.ActiveClaim, "true"));
 });
 
 var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
@@ -172,13 +239,16 @@ app.UseHttpsRedirection();
 if (origins.Length > 0) app.UseCors("AngularClients");
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 // Process liveness probe.
 app.MapHealthChecks("/health/live");
+app.MapAuthEndpoints();
 
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+    app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "UR GURU v1"));
     app.MapGet("/_dev/modules", (IEnumerable<ModuleInfo> modules) =>
         Results.Ok(modules.OrderBy(m => m.Name)))
         .ExcludeFromDescription();
