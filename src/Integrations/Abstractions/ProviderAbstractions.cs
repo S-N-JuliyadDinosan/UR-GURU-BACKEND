@@ -17,5 +17,7 @@ public interface IPrivateStorageProvider
 
 public interface IEmailNotificationSender
 {
-    // Contact verification and notifications.
+    bool IsAvailable { get; }
+    Task SendVerificationAsync(string email, string token, CancellationToken cancellationToken);
+    Task SendPasswordResetAsync(string email, string token, CancellationToken cancellationToken);
 }
