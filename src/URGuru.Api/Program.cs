@@ -33,7 +33,7 @@ builder.Services.AddSingleton<IClock, SystemClock>();
 
 // Persistence registration: single coordinated DbContext for the modular monolith
 var connectionString = builder.Configuration.GetConnectionString("SqlServer")
-    ?? "Server=localhost;Database=URGuru_Development;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True";
+    ?? throw new InvalidOperationException("Connection string 'SqlServer' is required.");
 
 builder.Services.AddDbContext<URGuruDbContext>(options =>
 {

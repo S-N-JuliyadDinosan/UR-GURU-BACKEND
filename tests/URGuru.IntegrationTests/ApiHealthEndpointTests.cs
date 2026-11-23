@@ -1,5 +1,7 @@
 using System.Net;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace URGuru.IntegrationTests;
@@ -10,7 +12,8 @@ public sealed class ApiHealthEndpointTests : IClassFixture<WebApplicationFactory
 
     public ApiHealthEndpointTests(WebApplicationFactory<Program> factory)
     {
-        _client = factory.CreateClient();
+        _client = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureLogging(logging => logging.ClearProviders())).CreateClient();
     }
 
     [Fact]
