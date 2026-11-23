@@ -23,5 +23,6 @@
     <ProjectReference Include="../Modules/Notifications/URGuru.Modules.Notifications.csproj" />
     <ProjectReference Include="../Modules/Safeguarding/URGuru.Modules.Safeguarding.csproj" />
     <ProjectReference Include="../Modules/AuditReporting/URGuru.Modules.AuditReporting.csproj" />
+    <ProjectReference Include="../Modules/Community/URGuru.Modules.Community.csproj" />
   </ItemGroup>
 </Project>
