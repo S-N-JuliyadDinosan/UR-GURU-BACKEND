@@ -11,6 +11,7 @@ using URGuru.Api.Persistence;
 using URGuru.Api.Identity;
 using URGuru.Api.Users;
 using URGuru.Api.Profiles;
+using URGuru.Api.Curriculum;
 using URGuru.Integrations.Abstractions;
 using URGuru.Integrations.ObjectStorage;
 using URGuru.Modules.Profiles.Domain;
@@ -117,6 +118,7 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<StudentProfileService>();
+builder.Services.AddScoped<CurriculumService>();
 builder.Services.AddScoped<TeacherProfileService>();
 builder.Services.AddScoped<TeacherIdentityDocumentService>();
 
@@ -336,6 +338,7 @@ app.MapHealthChecks("/health/live");
 app.MapAuthEndpoints();
 app.MapUserEndpoints();
 app.MapStudentProfileEndpoints();
+app.MapCurriculumEndpoints();
 app.MapTeacherProfileEndpoints();
 
 if (app.Environment.IsDevelopment())

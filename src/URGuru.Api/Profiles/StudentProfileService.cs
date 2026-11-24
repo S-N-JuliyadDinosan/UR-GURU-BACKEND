@@ -161,6 +161,9 @@ public sealed class StudentProfileService(
 
             if (changingCurriculum)
             {
+                if (await db.StudentSubjects.AnyAsync(s => s.StudentProfileId == profile.Id, ct))
+                    return Results.Conflict(new { error = "Use the academic-profile endpoint to change curriculum after selecting subjects." });
+
                 var hasActiveEnrollments = await db.Enrollments
                     .AnyAsync(e => e.StudentId == profile.Id && e.Status == EnrollmentStatus.Active, ct);
 
