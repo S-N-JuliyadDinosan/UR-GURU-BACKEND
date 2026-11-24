@@ -103,16 +103,38 @@ public sealed class IdentityEmailTests
         public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
     }
 
+    [Theory]
+    [InlineData("\r\n", "7bit")]
+    [InlineData("\n", "7bit")]
+    [InlineData("\r\n", "base64")]
+    [InlineData("\n", "base64")]
+    [InlineData("\r\n", "quoted-printable")]
+    [InlineData("\n", "quoted-printable")]
+    public void Mime_decoder_handles_windows_and_linux_newlines(string newline, string encoding)
+    {
+        const string token = "verification+token/with=specials";
+        var body = encoding switch
+        {
+            "base64" => Convert.ToBase64String(Encoding.UTF8.GetBytes(token)),
+            "quoted-printable" => "verification+token/with=3D" + "=" + newline + "specials",
+            _ => token
+        };
+        var message = "Content-Transfer-Encoding: " + encoding + newline + newline + body;
+        Assert.Equal(token, DecodeBody(message));
+    }
+
     private static string DecodeBody(string message)
     {
-        var separator = message.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+        // The decoder also accepts messages reconstructed with Unix line endings.
+        message = message.Replace("\r\n", "\n");
+        var separator = message.IndexOf("\n\n", StringComparison.Ordinal);
         Assert.True(separator >= 0);
         var headers = message[..separator];
-        var body = message[(separator + 4)..];
+        var body = message[(separator + 2)..];
         if (headers.Contains("Content-Transfer-Encoding: base64", StringComparison.OrdinalIgnoreCase))
             return Encoding.UTF8.GetString(Convert.FromBase64String(body));
         if (headers.Contains("Content-Transfer-Encoding: quoted-printable", StringComparison.OrdinalIgnoreCase))
-            return System.Text.RegularExpressions.Regex.Replace(body.Replace("=\r\n", ""), "=([0-9A-Fa-f]{2})",
+            return System.Text.RegularExpressions.Regex.Replace(body.Replace("=\n", ""), "=([0-9A-Fa-f]{2})",
                 match => ((char)Convert.ToByte(match.Groups[1].Value, 16)).ToString());
         return body;
     }
@@ -130,7 +152,8 @@ public sealed class IdentityEmailTests
             if (line == "DATA")
             {
                 await writer.WriteLineAsync("354 Send message");
-                while (await reader.ReadLineAsync(ct) is { } data && data != ".") body.AppendLine(data);
+                // SMTP/MIME uses CRLF regardless of the test runner's operating system.
+                while (await reader.ReadLineAsync(ct) is { } data && data != ".") body.Append(data).Append("\r\n");
                 await writer.WriteLineAsync("250 Accepted");
                 return body.ToString();
             }
