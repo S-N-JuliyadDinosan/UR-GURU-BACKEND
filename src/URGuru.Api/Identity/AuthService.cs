@@ -16,7 +16,8 @@ public sealed class AuthService(
     URGuruDbContext db,
     AuthTokenIssuer tokens,
     IEmailNotificationSender email,
-    JwtOptions options)
+    JwtOptions options,
+    ILogger<AuthService> logger)
 {
     public async Task<IResult> RegisterStudent(RegisterStudentRequest request, CancellationToken ct)
     {
@@ -42,7 +43,8 @@ public sealed class AuthService(
     public async Task<IResult> RegisterTeacher(RegisterTeacherRequest request, CancellationToken ct)
     {
         if (!ValidAccount(request.Email, request.Password, request.FullName) ||
-            string.IsNullOrWhiteSpace(request.NicNumber) || request.NicNumber.Length > 20 ||
+            string.IsNullOrWhiteSpace(request.NicNumber) ||
+            !System.Text.RegularExpressions.Regex.IsMatch(request.NicNumber.Trim(), @"\A(?:[0-9]{9}[vVxX]|[0-9]{12})\z") ||
             request.Headline?.Length > 200)
             return Results.BadRequest(new { error = "Invalid registration details." });
         if (!email.IsAvailable) return EmailUnavailable();
@@ -92,13 +94,13 @@ public sealed class AuthService(
         if (tx is not null) await tx.CommitAsync(ct);
 
         var token = await users.GenerateEmailConfirmationTokenAsync(user);
-        await email.SendVerificationAsync(normalized, token, ct);
+        if (!await Deliver(() => email.SendVerificationAsync(normalized, token, ct), ct)) return EmailUnavailable();
         return Accepted();
     }
 
     public async Task<IResult> Login(LoginRequest request, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrEmpty(request.Password))
+        if (!ValidEmail(request.Email) || string.IsNullOrEmpty(request.Password) || request.Password.Length > 256)
             return InvalidCredentials();
         var user = await users.FindByEmailAsync(request.Email.Trim());
         if (user is null || !user.IsActive || user.SuspendedAtUtc is not null || !user.EmailConfirmed ||
@@ -115,6 +117,7 @@ public sealed class AuthService(
         {
             Id = Guid.NewGuid(), UserId = user.Id,
             RefreshTokenHash = AuthTokenIssuer.HashRefreshToken(refreshToken),
+            SecurityStampHash = AuthTokenIssuer.HashSecurityStamp(user.SecurityStamp),
             ExpiresAtUtc = DateTimeOffset.UtcNow.AddDays(options.RefreshTokenExpiryDays)
         };
         db.UserSessions.Add(session);
@@ -128,7 +131,12 @@ public sealed class AuthService(
             return InvalidCredentials();
         var hash = AuthTokenIssuer.HashRefreshToken(request.RefreshToken);
         await using var tx = await StartTransaction(ct);
-        var session = await db.UserSessions.SingleOrDefaultAsync(s => s.RefreshTokenHash == hash, ct);
+        // Serialize rotations of the same token before reading it, avoiding shared-lock
+        // conversion deadlocks when two SQL Server requests refresh concurrently.
+        var sessions = db.Database.IsSqlServer()
+            ? db.UserSessions.FromSqlInterpolated($"SELECT * FROM [identity].[UserSessions] WITH (UPDLOCK, HOLDLOCK) WHERE [RefreshTokenHash] = {hash}")
+            : db.UserSessions.Where(s => s.RefreshTokenHash == hash);
+        var session = await sessions.SingleOrDefaultAsync(ct);
         if (session is null) return InvalidCredentials();
 
         if (session.RevokedAtUtc is not null)
@@ -139,12 +147,14 @@ public sealed class AuthService(
         }
         var user = await users.FindByIdAsync(session.UserId.ToString());
         if (session.ExpiresAtUtc <= DateTimeOffset.UtcNow || user is null || !user.IsActive ||
-            user.SuspendedAtUtc is not null || !user.EmailConfirmed || await users.IsLockedOutAsync(user))
+            user.SuspendedAtUtc is not null || !user.EmailConfirmed || await users.IsLockedOutAsync(user) ||
+            session.SecurityStampHash != AuthTokenIssuer.HashSecurityStamp(user.SecurityStamp))
             return InvalidCredentials();
 
         var replacement = new UserSession
         {
             Id = Guid.NewGuid(), UserId = user.Id,
+            SecurityStampHash = AuthTokenIssuer.HashSecurityStamp(user.SecurityStamp),
             ExpiresAtUtc = DateTimeOffset.UtcNow.AddDays(options.RefreshTokenExpiryDays)
         };
         var freshToken = AuthTokenIssuer.NewRefreshToken();
@@ -175,40 +185,75 @@ public sealed class AuthService(
 
     public async Task<IResult> VerifyEmail(VerifyEmailRequest request)
     {
+        if (!ValidEmail(request.Email)) return InvalidCredentials();
         var user = await users.FindByEmailAsync(request.Email?.Trim() ?? "");
-        if (user is null || string.IsNullOrWhiteSpace(request.Token)) return InvalidCredentials();
+        if (user is null || user.EmailConfirmed || !user.IsActive || user.SuspendedAtUtc is not null ||
+            string.IsNullOrWhiteSpace(request.Token) || request.Token.Length > 4096) return InvalidCredentials();
         var result = await users.ConfirmEmailAsync(user, request.Token);
         return result.Succeeded ? Results.NoContent() : InvalidCredentials();
     }
 
     public async Task<IResult> ResendVerification(EmailRequest request, CancellationToken ct)
     {
+        if (!ValidEmail(request.Email)) return Results.BadRequest(new { error = "Invalid email address." });
         if (!email.IsAvailable) return EmailUnavailable();
         var user = await users.FindByEmailAsync(request.Email?.Trim() ?? "");
         if (user is not null && user.IsActive && user.SuspendedAtUtc is null && !user.EmailConfirmed)
-            await email.SendVerificationAsync(user.Email!, await users.GenerateEmailConfirmationTokenAsync(user), ct);
+        {
+            var token = await users.GenerateEmailConfirmationTokenAsync(user);
+            if (!await Deliver(() => email.SendVerificationAsync(user.Email!, token, ct), ct)) return EmailUnavailable();
+        }
         return Accepted();
     }
 
     public async Task<IResult> ForgotPassword(EmailRequest request, CancellationToken ct)
     {
+        if (!ValidEmail(request.Email)) return Results.BadRequest(new { error = "Invalid email address." });
         if (!email.IsAvailable) return EmailUnavailable();
         var user = await users.FindByEmailAsync(request.Email?.Trim() ?? "");
         if (user is not null && user.IsActive && user.SuspendedAtUtc is null && user.EmailConfirmed)
-            await email.SendPasswordResetAsync(user.Email!, await users.GeneratePasswordResetTokenAsync(user), ct);
+        {
+            var token = await users.GeneratePasswordResetTokenAsync(user);
+            if (!await Deliver(() => email.SendPasswordResetAsync(user.Email!, token, ct), ct)) return EmailUnavailable();
+        }
         return Accepted();
     }
 
     public async Task<IResult> ResetPassword(ResetRequest request, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Token) ||
-            string.IsNullOrWhiteSpace(request.NewPassword)) return Results.BadRequest();
+        if (!ValidEmail(request.Email) || string.IsNullOrWhiteSpace(request.Token) ||
+            string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length > 256 ||
+            request.Token.Length > 4096) return Results.BadRequest();
+        await using var tx = await StartTransaction(ct);
         var user = await users.FindByEmailAsync(request.Email.Trim());
         if (user is null || !user.IsActive || user.SuspendedAtUtc is not null)
             return Results.BadRequest(new { error = "Invalid reset request or password." });
         var result = await users.ResetPasswordAsync(user, request.Token, request.NewPassword);
         if (!result.Succeeded) return Results.BadRequest(new { error = "Invalid reset request or password." });
         await RevokeAll(user.Id, ct);
+        if (tx is not null) await tx.CommitAsync(ct);
+        return Results.NoContent();
+    }
+
+    public async Task<IResult> ChangePassword(ClaimsPrincipal principal, ChangePasswordRequest request, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(request.CurrentPassword) || request.CurrentPassword.Length > 256 ||
+            string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length > 256)
+            return Results.BadRequest(new { error = "Invalid password details." });
+        await using var tx = await StartTransaction(ct);
+        var user = await users.FindByIdAsync(principal.FindFirstValue("sub") ?? "");
+        if (user is null) return InvalidCredentials();
+        var result = await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
+        if (!result.Succeeded) return Results.BadRequest(new { error = "Invalid password details." });
+        await RevokeAll(user.Id, ct);
+        if (tx is not null) await tx.CommitAsync(ct);
+        return Results.NoContent();
+    }
+
+    public async Task<IResult> LogoutAll(ClaimsPrincipal principal, CancellationToken ct)
+    {
+        if (!Guid.TryParse(principal.FindFirstValue("sub"), out var userId)) return InvalidCredentials();
+        await RevokeAll(userId, ct);
         return Results.NoContent();
     }
 
@@ -249,15 +294,42 @@ public sealed class AuthService(
         db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct) : null;
 
     private static bool ValidAccount(string email, string password, string fullName) =>
-        !string.IsNullOrWhiteSpace(email) && email.Length <= 256 && email.Contains('@') &&
+        ValidEmail(email) &&
         !string.IsNullOrWhiteSpace(password) && password.Length <= 256 &&
         !string.IsNullOrWhiteSpace(fullName) && fullName.Length <= 200;
+
+    private static bool ValidEmail(string? email) =>
+        !string.IsNullOrWhiteSpace(email) && email.Length <= 256 &&
+        System.Net.Mail.MailAddress.TryCreate(email.Trim(), out var parsed) && parsed.Address == email.Trim();
 
     private static bool ValidMedium(string medium) =>
         medium is "Tamil" or "Sinhala" or "English";
 
+    private async Task<bool> Deliver(Func<Task> send, CancellationToken ct)
+    {
+        try { await send(); return true; }
+        catch (System.Net.Mail.SmtpException exception)
+        {
+            // Do not log the exception message/body: provider responses may contain sensitive data.
+            logger.LogWarning("Identity email delivery failed. Transport: {Transport}; SMTP status: {SmtpStatus}",
+                email.GetType().Name, exception.StatusCode);
+            return false;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning("Identity email delivery timed out. Transport: {Transport}", email.GetType().Name);
+            return false;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("Identity email storage failed. Transport: {Transport}; failure type: {FailureType}",
+                email.GetType().Name, exception.GetType().Name);
+            return false;
+        }
+    }
+
     private static IResult Accepted() => Results.Accepted();
     private static IResult InvalidCredentials() => Results.Unauthorized();
     private static IResult EmailUnavailable() => Results.Problem(
-        "Identity email delivery is not configured.", statusCode: StatusCodes.Status503ServiceUnavailable);
+        "Identity email delivery is temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
 }

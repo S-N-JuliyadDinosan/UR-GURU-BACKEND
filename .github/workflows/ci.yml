@@ -9,6 +9,18 @@ permissions:
 jobs:
   build-test:
     runs-on: ubuntu-latest
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          # Disposable CI service only; never used for a deployed database.
+          MSSQL_SA_PASSWORD: URGuru_CI_Only!Pass123
+        ports:
+          - 1433:1433
+    env:
+      ASPNETCORE_ENVIRONMENT: Development
+      URGURU_TEST_SQLSERVER: Server=localhost,1433;Database=master;User Id=sa;Password=URGuru_CI_Only!Pass123;Encrypt=True;TrustServerCertificate=True;Connect Timeout=60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
