@@ -9,7 +9,10 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using URGuru.Api.Persistence;
 using URGuru.Api.Identity;
+using URGuru.Api.Users;
+using URGuru.Api.Profiles;
 using URGuru.Integrations.Abstractions;
+using URGuru.Integrations.ObjectStorage;
 using URGuru.Modules.Profiles.Domain;
 using URGuru.BuildingBlocks.Core;
 using URGuru.BuildingBlocks.Security;
@@ -112,6 +115,25 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
 .AddDefaultTokenProviders();
 
 builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<UserService>();
+builder.Services.AddScoped<StudentProfileService>();
+builder.Services.AddScoped<TeacherProfileService>();
+builder.Services.AddScoped<TeacherIdentityDocumentService>();
+
+var storageSection = builder.Configuration.GetSection(PrivateStorageOptions.SectionName);
+builder.Services.Configure<PrivateStorageOptions>(storageSection);
+var storageOptions = storageSection.Get<PrivateStorageOptions>() ?? new PrivateStorageOptions();
+
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddSingleton<IPrivateStorageProvider, LocalPrivateStorageProvider>();
+}
+else
+{
+    // Do not silently fall back to local storage in Production.
+    // Cloud storage must be explicitly configured in non-Development environments.
+    builder.Services.AddSingleton<IPrivateStorageProvider, UnavailablePrivateStorageProvider>();
+}
 builder.Services.AddOptions<IdentityEmailOptions>()
     .BindConfiguration("IdentityEmail")
     .Validate(o => o.UseDevelopmentMailbox || !o.Enabled || (!string.IsNullOrWhiteSpace(o.Host) &&
@@ -312,6 +334,9 @@ app.UseRateLimiter();
 // Process liveness probe.
 app.MapHealthChecks("/health/live");
 app.MapAuthEndpoints();
+app.MapUserEndpoints();
+app.MapStudentProfileEndpoints();
+app.MapTeacherProfileEndpoints();
 
 if (app.Environment.IsDevelopment())
 {

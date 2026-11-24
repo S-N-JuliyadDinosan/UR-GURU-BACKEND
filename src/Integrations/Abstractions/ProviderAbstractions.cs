@@ -12,7 +12,11 @@ public interface ILiveVideoProvider
 
 public interface IPrivateStorageProvider
 {
-    // Protected storage for teacher NIC and academic credentials.
+    bool IsAvailable { get; }
+    Task<long> SaveAsync(Stream stream, string storageKey, string extension, string contentType, CancellationToken cancellationToken);
+    Task DeleteAsync(string storageKey, CancellationToken cancellationToken);
+    Task<Stream?> OpenReadAsync(string storageKey, CancellationToken cancellationToken);
+    Task<bool> ExistsAsync(string storageKey, CancellationToken cancellationToken);
 }
 
 public interface IEmailNotificationSender
