@@ -26,6 +26,7 @@ public sealed class UserSession
     public Guid UserId { get; set; }
     public ApplicationUser User { get; set; } = null!;
     public string RefreshTokenHash { get; set; } = string.Empty;
+    public string SecurityStampHash { get; set; } = string.Empty;
     public DateTimeOffset ExpiresAtUtc { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? RevokedAtUtc { get; set; }

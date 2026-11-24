@@ -243,7 +243,144 @@ public sealed class AuthFlowTests
             (await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest("reset@example.test", "New!Pass123"))).StatusCode);
     }
 
-    private static async Task RegisterAndVerify(HttpClient client, AuthHost host, string address)
+    [Fact]
+    public async Task Delivery_failure_allows_resend_then_login()
+    {
+        using var host = new AuthHost();
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        host.Email.FailDelivery = true;
+        var request = new RegisterStudentRequest("retry@example.test", "Valid!Pass123", "Retry Student",
+            12, "Tamil", Guid.Parse("44444444-4444-4444-4444-444444444444"), null, null);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable,
+            (await client.PostAsJsonAsync("/api/v1/auth/register/student", request)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(request.Email, request.Password))).StatusCode);
+        host.Email.FailDelivery = false;
+        Assert.Equal(HttpStatusCode.Accepted,
+            (await client.PostAsJsonAsync("/api/v1/auth/resend-verification", new EmailRequest(request.Email))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.PostAsJsonAsync("/api/v1/auth/verify-contact", new VerifyEmailRequest(request.Email, host.Email.VerificationToken!))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,
+            (await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(request.Email, request.Password))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Security_stamp_change_also_blocks_refresh()
+    {
+        using var host = new AuthHost();
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        await RegisterAndVerify(client, host, "stamp@example.test");
+        var token = await Login(client, "stamp@example.test", "Valid!Pass123");
+        using (var scope = host.Services.CreateScope())
+        {
+            var manager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = (await manager.FindByEmailAsync("stamp@example.test"))!;
+            Assert.True((await manager.UpdateSecurityStampAsync(user)).Succeeded);
+        }
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.PostAsJsonAsync("/api/v1/auth/refresh", new RefreshRequest(token.RefreshToken))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Password_change_and_logout_all_revoke_every_session()
+    {
+        using var host = new AuthHost();
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        await RegisterAndVerify(client, host, "change@example.test");
+        var first = await Login(client, "change@example.test", "Valid!Pass123");
+        var second = await Login(client, "change@example.test", "Valid!Pass123");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", first.AccessToken);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/v1/auth/change-password",
+            new ChangePasswordRequest("wrong", "Changed!Pass123"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/v1/auth/change-password",
+            new ChangePasswordRequest("Valid!Pass123", "Changed!Pass123"))).StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", second.AccessToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/v1/auth/refresh", new RefreshRequest(first.RefreshToken))).StatusCode);
+        var fresh = await Login(client, "change@example.test", "Changed!Pass123");
+        var other = await Login(client, "change@example.test", "Changed!Pass123");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", fresh.AccessToken);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/v1/auth/logout-all", null)).StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", other.AccessToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Verification_cannot_be_replayed_and_tokens_are_not_cached()
+    {
+        using var host = new AuthHost();
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        await RegisterAndVerify(client, host, "verifyonce@example.test");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/v1/auth/verify-contact",
+            new VerifyEmailRequest("verifyonce@example.test", host.Email.VerificationToken!))).StatusCode);
+        var response = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest("verifyonce@example.test", "Valid!Pass123"));
+        Assert.True(response.Headers.CacheControl?.NoStore);
+    }
+
+    [Fact]
+    public async Task Anonymous_and_tampered_tokens_cannot_access_account()
+    {
+        using var host = new AuthHost();
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsync("/api/v1/auth/logout-all", null)).StatusCode);
+        await RegisterAndVerify(client, host, "tampered@example.test");
+        var token = await Login(client, "tampered@example.test", "Valid!Pass123");
+        var parts = token.AccessToken.Split('.');
+        parts[2] = (parts[2][0] == 'A' ? "B" : "A") + parts[2][1..];
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", string.Join('.', parts));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Unconfirmed_login_invalid_nic_and_reused_reset_are_rejected()
+    {
+        using var host = new AuthHost();
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/v1/auth/register/teacher",
+            new RegisterTeacherRequest("teacher@example.test", "Valid!Pass123", "Teacher", "not-a-nic", null))).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsJsonAsync("/api/v1/auth/register/teacher",
+            new RegisterTeacherRequest("teacher@example.test", "Valid!Pass123", "Teacher", "901234567V", null))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/v1/auth/login",
+            new LoginRequest("teacher@example.test", "Valid!Pass123"))).StatusCode);
+        await RegisterAndVerify(client, host, "resetonce@example.test");
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsJsonAsync("/api/v1/auth/forgot-password", new EmailRequest("resetonce@example.test"))).StatusCode);
+        var request = new ResetRequest("resetonce@example.test", host.Email.ResetToken!, "Changed!Pass123");
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/v1/auth/reset-password", request)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/v1/auth/reset-password", request)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Mailbox_storage_failure_returns_503_and_can_be_retried(bool denied)
+    {
+        using var host = new AuthHost();
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        var password = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24)) + "!aA";
+        var request = new RegisterStudentRequest("mailbox-retry@example.test", password, "Mailbox Retry", 12,
+            "Tamil", Guid.Parse("44444444-4444-4444-4444-444444444444"), null, null);
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsJsonAsync("/api/v1/auth/register/student", request)).StatusCode);
+        host.Email.Failure = denied ? new UnauthorizedAccessException("test storage denied") : new IOException("test storage unavailable");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.PostAsJsonAsync("/api/v1/auth/resend-verification",
+            new EmailRequest(request.Email))).StatusCode);
+        host.Email.Failure = null;
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsJsonAsync("/api/v1/auth/resend-verification",
+            new EmailRequest(request.Email))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Verification_with_raw_newlines_in_json_returns_400()
+    {
+        using var host = new AuthHost();
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        using var content = new StringContent("{\"email\":\"test@example.test\",\"token\":\"encoded\nbody\"}",
+            System.Text.Encoding.UTF8, "application/json");
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.PostAsync("/api/v1/auth/verify-contact", content)).StatusCode);
+    }
+
+    internal static async Task RegisterAndVerify(HttpClient client, AuthHost host, string address)
     {
         var streamId = Guid.Parse("44444444-4444-4444-4444-444444444444");
         Assert.Equal(HttpStatusCode.Accepted,
@@ -254,14 +391,14 @@ public sealed class AuthFlowTests
                 new VerifyEmailRequest(address, host.Email.VerificationToken!))).StatusCode);
     }
 
-    private static async Task<TokenResponse> Login(HttpClient client, string address, string password)
+    internal static async Task<TokenResponse> Login(HttpClient client, string address, string password)
     {
         var response = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(address, password));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<TokenResponse>())!;
     }
 
-    private sealed class AuthHost : WebApplicationFactory<Program>
+    internal sealed class AuthHost(string? sqlConnection = null) : WebApplicationFactory<Program>
     {
         public TestEmailSender Email { get; } = new();
         private readonly string _databaseName = Guid.NewGuid().ToString();
@@ -270,7 +407,9 @@ public sealed class AuthFlowTests
         {
             var client = base.CreateClient(options);
             using var scope = Services.CreateScope();
-            scope.ServiceProvider.GetRequiredService<URGuruDbContext>().Database.EnsureCreated();
+            var db = scope.ServiceProvider.GetRequiredService<URGuruDbContext>();
+            if (sqlConnection is null) db.Database.EnsureCreated();
+            else db.Database.Migrate();
             return client;
         }
 
@@ -283,20 +422,27 @@ public sealed class AuthFlowTests
                 services.RemoveAll<DbContextOptions<URGuruDbContext>>();
                 services.RemoveAll<IDbContextOptionsConfiguration<URGuruDbContext>>();
                 services.AddDbContext<URGuruDbContext>(options =>
-                    options.UseInMemoryDatabase(_databaseName));
+                {
+                    if (sqlConnection is null) options.UseInMemoryDatabase(_databaseName);
+                    else options.UseSqlServer(sqlConnection);
+                });
                 services.RemoveAll<IEmailNotificationSender>();
                 services.AddSingleton<IEmailNotificationSender>(Email);
             });
         }
     }
 
-    private sealed class TestEmailSender : IEmailNotificationSender
+    internal sealed class TestEmailSender : IEmailNotificationSender
     {
         public bool IsAvailable { get; set; } = true;
+        public bool FailDelivery { get; set; }
+        public Exception? Failure { get; set; }
         public string? VerificationToken { get; private set; }
         public string? ResetToken { get; private set; }
         public Task SendVerificationAsync(string email, string token, CancellationToken cancellationToken)
         {
+            if (Failure is not null) throw Failure;
+            if (FailDelivery) throw new System.Net.Mail.SmtpException("Test delivery failure");
             VerificationToken = token;
             return Task.CompletedTask;
         }

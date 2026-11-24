@@ -59,13 +59,14 @@ UR GURU is an online educational platform engineered as a modular monolith in AS
   - Community module foundation registered in solution and DI.
   - Exam Munnodi client abstraction and typed HTTP client.
   - External provider interfaces (Payment, Video, Storage, Email).
-  - Unit and integration test suites passing (12 tests total).
+  - Authentication registration/verification, JWT login/refresh/logout, password recovery/change and session revocation. See [authentication API](docs/Identity/auth-api.md) and [Resend/local email setup](docs/Identity/email-setup.md).
+  - Unit, authentication integration, loopback SMTP and opt-in real SQL Server tests.
   - GitHub Actions CI workflow covering `main` and `develop`.
 - **FOUNDATION READY**:
   - `URGuruDbContext` migrations pipeline ready to apply to SQL Server upon local database instance availability.
   - Background worker host ready for hosted service handlers.
 - **NOT IMPLEMENTED**:
-  - 104 individual business APIs across modules (to be developed feature-by-feature).
+  - Remaining business APIs across modules (authentication APIs are implemented; other features are developed separately).
 - **BLOCKED**:
   - Exam Munnodi production endpoint credentials, question schema, and topic ID mapping (adapter ready).
   - Payment gateway and Live Video vendor selection/credentials.

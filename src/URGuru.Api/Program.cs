@@ -2,9 +2,11 @@ using System.Text;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi;
 using URGuru.Api.Persistence;
 using URGuru.Api.Identity;
 using URGuru.Integrations.Abstractions;
@@ -41,7 +43,42 @@ if (builder.Environment.IsDevelopment() && OperatingSystem.IsWindows())
 }
 
 builder.Services.AddProblemDetails();
-builder.Services.AddOpenApi();
+// Malformed JSON is a client error, including in Development with exception handling enabled.
+builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(options =>
+    options.ThrowOnBadRequest = false);
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer((document, context, cancellationToken) =>
+    {
+        document.Components ??= new OpenApiComponents();
+        document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
+        document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme
+        {
+            Type = SecuritySchemeType.Http,
+            Scheme = "bearer",
+            BearerFormat = "JWT",
+            Description = "Enter your JWT Bearer token to authorize requests."
+        };
+        return Task.CompletedTask;
+    });
+
+    options.AddOperationTransformer((operation, context, cancellationToken) =>
+    {
+        var metadata = context.Description.ActionDescriptor.EndpointMetadata;
+        var hasAuthorize = metadata.OfType<IAuthorizeData>().Any();
+        var allowAnonymous = metadata.OfType<IAllowAnonymous>().Any();
+
+        if (hasAuthorize && !allowAnonymous)
+        {
+            operation.Security ??= new List<OpenApiSecurityRequirement>();
+            operation.Security.Add(new OpenApiSecurityRequirement
+            {
+                [new OpenApiSecuritySchemeReference("Bearer", context.Document)] = []
+            });
+        }
+        return Task.CompletedTask;
+    });
+});
 builder.Services.AddHealthChecks();
 builder.Services.AddSingleton<IClock, SystemClock>();
 
@@ -75,7 +112,36 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
 .AddDefaultTokenProviders();
 
 builder.Services.AddScoped<AuthService>();
-builder.Services.AddSingleton<IEmailNotificationSender, UnavailableIdentityEmailSender>();
+builder.Services.AddOptions<IdentityEmailOptions>()
+    .BindConfiguration("IdentityEmail")
+    .Validate(o => o.UseDevelopmentMailbox || !o.Enabled || (!string.IsNullOrWhiteSpace(o.Host) &&
+        o.Port is > 0 and <= 65535 && o.TimeoutSeconds is > 0 and <= 120 &&
+        System.Net.Mail.MailAddress.TryCreate(o.FromAddress, out _) &&
+        (string.IsNullOrWhiteSpace(o.Username) == string.IsNullOrWhiteSpace(o.Password))),
+        "Enabled identity email requires a host, valid port/from address/timeout and paired credentials.")
+    .Validate(o => o.UseDevelopmentMailbox || !o.Enabled || o.EnableSsl ||
+        (builder.Environment.IsDevelopment() &&
+         (o.Host == "localhost" || o.Host == "127.0.0.1" || o.Host == "::1")),
+        "SMTP requires STARTTLS except for a loopback development mail server.")
+    .Validate(o => !o.UseDevelopmentMailbox || builder.Environment.IsDevelopment(),
+        "The mock mailbox may only be enabled in Development.")
+    .Validate(o => o.UseDevelopmentMailbox || !o.Enabled || o.FromAddress != "noreply@your-verified-domain.com",
+        "Replace the placeholder sender with a Resend-verified sender before enabling SMTP.")
+    .ValidateOnStart();
+builder.Services.AddSingleton<IEmailNotificationSender>(services =>
+{
+    var settings = services.GetRequiredService<Microsoft.Extensions.Options.IOptions<IdentityEmailOptions>>();
+    var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("IdentityEmail");
+    if (settings.Value.UseDevelopmentMailbox && builder.Environment.IsDevelopment())
+    {
+        logger.LogInformation("Identity email transport resolved: DevelopmentEmailSender. Mailbox: {Mailbox}",
+            Path.Combine(builder.Environment.ContentRootPath, "artifacts", "identity-email"));
+        return new DevelopmentEmailSender(builder.Environment);
+    }
+    logger.LogInformation("Identity email transport resolved: SmtpIdentityEmailSender. Enabled: {Enabled}",
+        settings.Value.Enabled);
+    return new SmtpIdentityEmailSender(settings);
+});
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -130,6 +196,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateIssuerSigningKey = true,
             IssuerSigningKey = new SymmetricSecurityKey(signingKey),
             ValidateLifetime = true,
+            ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
             NameClaimType = "sub",
             RoleClaimType = "role",
             ClockSkew = TimeSpan.FromSeconds(30)
@@ -176,7 +243,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 }
                 var db = context.HttpContext.RequestServices.GetRequiredService<URGuruDbContext>();
                 var activeSession = await db.UserSessions.AnyAsync(s => s.Id == sessionId &&
-                    s.UserId == userId && s.RevokedAtUtc == null && s.ExpiresAtUtc > DateTimeOffset.UtcNow);
+                    s.UserId == userId && s.RevokedAtUtc == null && s.ExpiresAtUtc > DateTimeOffset.UtcNow &&
+                    s.SecurityStampHash == AuthTokenIssuer.HashSecurityStamp(user.SecurityStamp));
                 if (!activeSession)
                 {
                     context.Fail("Session is inactive.");

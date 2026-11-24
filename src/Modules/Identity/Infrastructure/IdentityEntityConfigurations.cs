@@ -33,6 +33,7 @@ public sealed class IdentityEntityConfigurations :
         builder.ToTable("UserSessions", "identity");
         builder.HasKey(s => s.Id);
         builder.Property(s => s.RefreshTokenHash).HasMaxLength(256).IsRequired();
+        builder.Property(s => s.SecurityStampHash).HasMaxLength(64).IsRequired();
         builder.Property(s => s.ReplacedBySessionId).HasMaxLength(100);
         builder.HasIndex(s => s.RefreshTokenHash);
     }

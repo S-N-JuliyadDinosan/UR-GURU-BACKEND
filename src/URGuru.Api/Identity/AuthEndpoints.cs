@@ -19,6 +19,16 @@ public static class AuthEndpoints
             service.Logout(principal, ct)).RequireAuthorization();
         group.MapPost("/verify-contact", (VerifyEmailRequest request, AuthService service) =>
             service.VerifyEmail(request)).AllowAnonymous();
+        group.MapPost("/logout-all", (ClaimsPrincipal principal, AuthService service, CancellationToken ct) =>
+            service.LogoutAll(principal, ct)).RequireAuthorization();
+        group.MapPost("/change-password", (ClaimsPrincipal principal, ChangePasswordRequest request, AuthService service, CancellationToken ct) =>
+            service.ChangePassword(principal, request, ct)).RequireAuthorization();
+        group.AddEndpointFilter(async (context, next) =>
+        {
+            context.HttpContext.Response.Headers.CacheControl = "no-store";
+            context.HttpContext.Response.Headers.Pragma = "no-cache";
+            return await next(context);
+        });
         group.MapPost("/resend-verification", (EmailRequest request, AuthService service, CancellationToken ct) =>
             service.ResendVerification(request, ct)).AllowAnonymous();
         group.MapPost("/forgot-password", (EmailRequest request, AuthService service, CancellationToken ct) =>
