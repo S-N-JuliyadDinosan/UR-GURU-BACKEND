@@ -17,8 +17,8 @@ public static class AuthEndpoints
             service.Refresh(request, ct)).AllowAnonymous();
         group.MapPost("/logout", (ClaimsPrincipal principal, AuthService service, CancellationToken ct) =>
             service.Logout(principal, ct)).RequireAuthorization();
-        group.MapPost("/verify-contact", (VerifyEmailRequest request, AuthService service) =>
-            service.VerifyEmail(request)).AllowAnonymous();
+        group.MapPost("/verify-contact", (VerifyEmailRequest request, AuthService service, CancellationToken ct) =>
+            service.VerifyEmail(request, ct)).AllowAnonymous();
         group.MapPost("/logout-all", (ClaimsPrincipal principal, AuthService service, CancellationToken ct) =>
             service.LogoutAll(principal, ct)).RequireAuthorization();
         group.MapPost("/change-password", (ClaimsPrincipal principal, ChangePasswordRequest request, AuthService service, CancellationToken ct) =>

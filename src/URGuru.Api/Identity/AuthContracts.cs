@@ -10,5 +10,5 @@ public sealed record ChangePasswordRequest(string CurrentPassword, string NewPas
 public sealed record RefreshRequest(string RefreshToken);
 public sealed record ResetRequest(string Email, string Token, string NewPassword);
 public sealed record EmailRequest(string Email);
-public sealed record VerifyEmailRequest(string Email, string Token);
+public sealed record VerifyEmailRequest(string Email, string Code);
 public sealed record TokenResponse(string AccessToken, string RefreshToken, DateTimeOffset ExpiresAtUtc);

@@ -82,8 +82,6 @@ public sealed class IdentityEmailTests
             await sender.SendVerificationAsync("test@example.test", "test-token", CancellationToken.None);
             var file = Assert.Single(Directory.GetFiles(Path.Combine(root, "artifacts", "identity-email"), "*.eml"));
             var message = await File.ReadAllTextAsync(file);
-            Assert.Contains("Content-Transfer-Encoding: 7bit", message, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("test-token", message);
             Assert.Contains("test-token", DecodeBody(message));
             Assert.Contains("test@example.test", message);
         }
@@ -125,14 +123,25 @@ public sealed class IdentityEmailTests
 
     private static string DecodeBody(string message)
     {
-        // The decoder also accepts messages reconstructed with Unix line endings.
+        // SMTP and pickup-directory messages may use different line endings and transfer encodings.
         message = message.Replace("\r\n", "\n");
         var separator = message.IndexOf("\n\n", StringComparison.Ordinal);
         Assert.True(separator >= 0);
         var headers = message[..separator];
         var body = message[(separator + 2)..];
+        var boundary = System.Text.RegularExpressions.Regex.Match(headers,
+            "boundary=\\\"?([^\\\";\\s]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (headers.Contains("multipart/", StringComparison.OrdinalIgnoreCase) && boundary.Success)
+        {
+            foreach (var part in body.Split("--" + boundary.Groups[1].Value, StringSplitOptions.None))
+            {
+                if (part.Contains("Content-Type: text/plain", StringComparison.OrdinalIgnoreCase))
+                    return DecodeBody(part.TrimStart('\n'));
+            }
+            throw new Xunit.Sdk.XunitException("Multipart message has no text/plain part.");
+        }
         if (headers.Contains("Content-Transfer-Encoding: base64", StringComparison.OrdinalIgnoreCase))
-            return Encoding.UTF8.GetString(Convert.FromBase64String(body));
+            return Encoding.UTF8.GetString(Convert.FromBase64String(body.Trim()));
         if (headers.Contains("Content-Transfer-Encoding: quoted-printable", StringComparison.OrdinalIgnoreCase))
             return System.Text.RegularExpressions.Regex.Replace(body.Replace("=\n", ""), "=([0-9A-Fa-f]{2})",
                 match => ((char)Convert.ToByte(match.Groups[1].Value, 16)).ToString());
