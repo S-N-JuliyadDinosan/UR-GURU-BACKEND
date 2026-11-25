@@ -212,6 +212,25 @@ if (signingKey.Length < 32 || string.IsNullOrWhiteSpace(jwtOptions.Issuer) ||
     jwtOptions.RefreshTokenExpiryDays <= 0)
     throw new InvalidOperationException("Valid Jwt issuer, audience, key and token lifetimes are required.");
 builder.Services.AddSingleton(new AuthTokenIssuer(jwtOptions, signingKey));
+builder.Services.AddSingleton(TimeProvider.System);
+
+var otpSection = builder.Configuration.GetSection(OtpOptions.SectionName);
+builder.Services.Configure<OtpOptions>(otpSection);
+var otpOptions = otpSection.Get<OtpOptions>() ?? new OtpOptions();
+if (!builder.Environment.IsDevelopment())
+{
+    if (string.IsNullOrWhiteSpace(otpOptions.Secret) || otpOptions.Secret.Length < 32 || otpOptions.Secret.Contains("DEV_ONLY"))
+    {
+        throw new InvalidOperationException("A strong, non-development Otp:Secret (minimum 32 characters) must be configured in secrets/environment variables.");
+    }
+}
+if (string.IsNullOrWhiteSpace(otpOptions.Secret) || otpOptions.Secret.Length < 32 ||
+    otpOptions.Secret == jwtOptions.Key || otpOptions.ExpiryMinutes <= 0 ||
+    otpOptions.MaxFailedAttempts <= 0 || otpOptions.ResendCooldownSeconds < 0 || otpOptions.MaxSendsPerHour <= 0)
+{
+    throw new InvalidOperationException("Valid Otp:Secret (distinct from Jwt:Key, minimum 32 characters) and positive OTP policy limits are required.");
+}
+builder.Services.AddSingleton(otpOptions);
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>

@@ -43,6 +43,7 @@ public class URGuruDbContext : IdentityDbContext<ApplicationUser, ApplicationRol
 
     // Identity extra entities
     public DbSet<UserSession> UserSessions => Set<UserSession>();
+    public DbSet<EmailVerificationOtp> EmailVerificationOtps => Set<EmailVerificationOtp>();
 
     // Profiles entities
     public DbSet<StudentProfile> StudentProfiles => Set<StudentProfile>();

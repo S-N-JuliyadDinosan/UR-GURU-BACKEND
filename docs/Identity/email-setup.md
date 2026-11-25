@@ -43,12 +43,12 @@ Official provider configuration: https://resend.com/docs/send-with-smtp
 
 ## Backend flow
 
-1. POST /api/v1/auth/register/student or /register/teacher with the existing DTO: 202, verification token delivered by email.
-2. Copy the complete email token into POST /api/v1/auth/verify-contact with email and token: 204.
+1. POST /api/v1/auth/register/student or /register/teacher with the existing DTO: 202, 6-digit verification OTP delivered by email (valid for 10 minutes).
+2. Copy the 6-digit code into POST /api/v1/auth/verify-contact with `{ "email": "...", "code": "123456" }`: 204.
 3. POST /api/v1/auth/login with email/password: access and refresh tokens. Unverified accounts cannot log in.
-4. POST /forgot-password sends a reset token; /reset-password accepts email, token and newPassword.
+4. POST /forgot-password sends a password-reset token; /reset-password accepts email, token and newPassword (separate from registration OTP).
 
-Emails contain plain-text tokens. Frontend verification/reset token-entry forms must be implemented separately; no nonexistent frontend links are sent. Tokens are not logged or returned by registration.
+Verification emails include both plain-text and HTML views showing the 6-digit code, 10-minute validity, and an ignore notice. Frontend verification/reset entry forms must be implemented separately; no nonexistent frontend links are sent. OTPs and tokens are not logged or returned by registration.
 
 SMTP failures/timeouts return generic 503. If registration committed before delivery failed, use /resend-verification after restoring delivery. Request cancellation propagates. Delivery is synchronous; no outbox worker or automatic retries are claimed. Real SMTP delivery needs credentials, and real authentication needs SQL Server migrations applied.
 

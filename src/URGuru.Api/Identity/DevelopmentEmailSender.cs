@@ -17,8 +17,20 @@ public sealed class DevelopmentEmailSender : IEmailNotificationSender
 
     public bool IsAvailable => true;
 
-    public Task SendVerificationAsync(string email, string token, CancellationToken cancellationToken) =>
-        Save(email, "Verify your UR GURU email", token, cancellationToken);
+    public Task SendVerificationAsync(string email, string token, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Directory.CreateDirectory(_directory);
+        using var message = IdentityEmailContent.BuildVerificationMessage(
+            "noreply@your-verified-domain.com", email, token, isDevelopmentMailbox: true);
+        using var client = new SmtpClient
+        {
+            DeliveryMethod = SmtpDeliveryMethod.SpecifiedPickupDirectory,
+            PickupDirectoryLocation = _directory
+        };
+        client.Send(message);
+        return Task.CompletedTask;
+    }
 
     public Task SendPasswordResetAsync(string email, string token, CancellationToken cancellationToken) =>
         Save(email, "Reset your UR GURU password", token, cancellationToken);
