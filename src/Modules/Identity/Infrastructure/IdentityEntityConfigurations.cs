@@ -8,7 +8,8 @@ namespace URGuru.Modules.Identity.Infrastructure;
 public sealed class IdentityEntityConfigurations :
     IEntityTypeConfiguration<ApplicationUser>,
     IEntityTypeConfiguration<ApplicationRole>,
-    IEntityTypeConfiguration<UserSession>
+    IEntityTypeConfiguration<UserSession>,
+    IEntityTypeConfiguration<EmailVerificationOtp>
 {
     public void Configure(EntityTypeBuilder<ApplicationUser> builder)
     {
@@ -36,5 +37,23 @@ public sealed class IdentityEntityConfigurations :
         builder.Property(s => s.SecurityStampHash).HasMaxLength(64).IsRequired();
         builder.Property(s => s.ReplacedBySessionId).HasMaxLength(100);
         builder.HasIndex(s => s.RefreshTokenHash);
+    }
+
+    public void Configure(EntityTypeBuilder<EmailVerificationOtp> builder)
+    {
+        builder.ToTable("EmailVerificationOtps", "identity");
+        builder.HasKey(o => o.Id);
+        builder.Property(o => o.Purpose).HasMaxLength(50).IsRequired();
+        builder.Property(o => o.Nonce).HasMaxLength(64).IsRequired();
+        builder.Property(o => o.CodeHash).HasMaxLength(128).IsRequired();
+        builder.Property(o => o.FailedAttempts).IsRequired().HasDefaultValue(0);
+
+        builder.HasOne(o => o.User)
+            .WithMany()
+            .HasForeignKey(o => o.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasIndex(o => new { o.UserId, o.Purpose, o.CreatedAtUtc });
+        builder.HasIndex(o => o.ExpiresAtUtc);
     }
 }

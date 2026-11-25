@@ -22,8 +22,13 @@ public sealed class SmtpIdentityEmailSender(IOptions<IdentityEmailOptions> optio
 {
     public bool IsAvailable => options.Value.Enabled;
 
-    public Task SendVerificationAsync(string email, string token, CancellationToken cancellationToken) =>
-        Send(email, "Verify your UR GURU email", "email verification", token, cancellationToken);
+    public async Task SendVerificationAsync(string email, string token, CancellationToken cancellationToken)
+    {
+        if (!IsAvailable) throw new InvalidOperationException("Identity email delivery is disabled.");
+        var settings = options.Value;
+        using var message = IdentityEmailContent.BuildVerificationMessage(settings.FromAddress, email, token, isDevelopmentMailbox: false);
+        await SendMessageAsync(message, settings, cancellationToken);
+    }
 
     public Task SendPasswordResetAsync(string email, string token, CancellationToken cancellationToken) =>
         Send(email, "Reset your UR GURU password", "password reset", token, cancellationToken);
@@ -40,6 +45,11 @@ public sealed class SmtpIdentityEmailSender(IOptions<IdentityEmailOptions> optio
                    "Copy the complete token without changing it. Do not share it. " +
                    "If you did not request this, ignore this email."
         };
+        await SendMessageAsync(message, settings, ct);
+    }
+
+    private static async Task SendMessageAsync(MailMessage message, IdentityEmailOptions settings, CancellationToken ct)
+    {
         using var client = new SmtpClient(settings.Host, settings.Port)
         {
             EnableSsl = settings.EnableSsl,

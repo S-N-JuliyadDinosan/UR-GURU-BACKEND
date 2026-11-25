@@ -13,6 +13,7 @@ using URGuru.Api.Users;
 using URGuru.Api.Profiles;
 using URGuru.Api.Curriculum;
 using URGuru.Api.Classes;
+using URGuru.Api.Discovery;
 using URGuru.Integrations.Abstractions;
 using URGuru.Integrations.ObjectStorage;
 using URGuru.Modules.Profiles.Domain;
@@ -121,6 +122,7 @@ builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<StudentProfileService>();
 builder.Services.AddScoped<CurriculumService>();
 builder.Services.AddScoped<TeacherProfileService>();
+builder.Services.AddScoped<DiscoveryService>();
 builder.Services.AddScoped<TeacherIdentityDocumentService>();
 builder.Services.AddScoped<ClassService>();
 
@@ -177,6 +179,12 @@ builder.Services.AddRateLimiter(options =>
         {
             PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
         }));
+    options.AddPolicy("public-read", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 120, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
+        }));
 });
 
 // JWT Bearer Authentication & Token Validation
@@ -206,6 +214,25 @@ if (signingKey.Length < 32 || string.IsNullOrWhiteSpace(jwtOptions.Issuer) ||
     jwtOptions.RefreshTokenExpiryDays <= 0)
     throw new InvalidOperationException("Valid Jwt issuer, audience, key and token lifetimes are required.");
 builder.Services.AddSingleton(new AuthTokenIssuer(jwtOptions, signingKey));
+builder.Services.AddSingleton(TimeProvider.System);
+
+var otpSection = builder.Configuration.GetSection(OtpOptions.SectionName);
+builder.Services.Configure<OtpOptions>(otpSection);
+var otpOptions = otpSection.Get<OtpOptions>() ?? new OtpOptions();
+if (!builder.Environment.IsDevelopment())
+{
+    if (string.IsNullOrWhiteSpace(otpOptions.Secret) || otpOptions.Secret.Length < 32 || otpOptions.Secret.Contains("DEV_ONLY"))
+    {
+        throw new InvalidOperationException("A strong, non-development Otp:Secret (minimum 32 characters) must be configured in secrets/environment variables.");
+    }
+}
+if (string.IsNullOrWhiteSpace(otpOptions.Secret) || otpOptions.Secret.Length < 32 ||
+    otpOptions.Secret == jwtOptions.Key || otpOptions.ExpiryMinutes <= 0 ||
+    otpOptions.MaxFailedAttempts <= 0 || otpOptions.ResendCooldownSeconds < 0 || otpOptions.MaxSendsPerHour <= 0)
+{
+    throw new InvalidOperationException("Valid Otp:Secret (distinct from Jwt:Key, minimum 32 characters) and positive OTP policy limits are required.");
+}
+builder.Services.AddSingleton(otpOptions);
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -343,6 +370,7 @@ app.MapStudentProfileEndpoints();
 app.MapCurriculumEndpoints();
 app.MapTeacherProfileEndpoints();
 app.MapClassEndpoints();
+app.MapDiscoveryEndpoints();
 
 if (app.Environment.IsDevelopment())
 {

@@ -30,4 +30,8 @@
     <ProjectReference Include="../Modules/AuditReporting/URGuru.Modules.AuditReporting.csproj" />
     <ProjectReference Include="../Modules/Community/URGuru.Modules.Community.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Identity\ur-guru-logo.png" />
+  </ItemGroup>
+
 </Project>

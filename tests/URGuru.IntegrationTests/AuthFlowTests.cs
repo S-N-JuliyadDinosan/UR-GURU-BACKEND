@@ -256,6 +256,7 @@ public sealed class AuthFlowTests
         Assert.Equal(HttpStatusCode.Unauthorized,
             (await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(request.Email, request.Password))).StatusCode);
         host.Email.FailDelivery = false;
+        host.Clock.Advance(TimeSpan.FromSeconds(61));
         Assert.Equal(HttpStatusCode.Accepted,
             (await client.PostAsJsonAsync("/api/v1/auth/resend-verification", new EmailRequest(request.Email))).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent,
@@ -362,9 +363,11 @@ public sealed class AuthFlowTests
             "Tamil", Guid.Parse("44444444-4444-4444-4444-444444444444"), null, null);
         Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsJsonAsync("/api/v1/auth/register/student", request)).StatusCode);
         host.Email.Failure = denied ? new UnauthorizedAccessException("test storage denied") : new IOException("test storage unavailable");
+        host.Clock.Advance(TimeSpan.FromSeconds(61));
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.PostAsJsonAsync("/api/v1/auth/resend-verification",
             new EmailRequest(request.Email))).StatusCode);
         host.Email.Failure = null;
+        host.Clock.Advance(TimeSpan.FromSeconds(61));
         Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsJsonAsync("/api/v1/auth/resend-verification",
             new EmailRequest(request.Email))).StatusCode);
     }
@@ -378,6 +381,125 @@ public sealed class AuthFlowTests
             System.Text.Encoding.UTF8, "application/json");
         Assert.Equal(HttpStatusCode.BadRequest,
             (await client.PostAsync("/api/v1/auth/verify-contact", content)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Otp_is_six_digits_expires_after_10_minutes_and_is_single_use()
+    {
+        using var host = new AuthHost();
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        var streamId = Guid.Parse("44444444-4444-4444-4444-444444444444");
+        var email = "otp-expiry@example.test";
+
+        Assert.Equal(HttpStatusCode.Accepted,
+            (await client.PostAsJsonAsync("/api/v1/auth/register/student",
+                new RegisterStudentRequest(email, "Valid!Pass123", "Student OTP", 12, "Tamil", streamId, null, null))).StatusCode);
+
+        var firstCode = host.Email.VerificationToken;
+        Assert.NotNull(firstCode);
+        Assert.Matches(@"^\d{6}$", firstCode);
+
+        // Login blocked before verification
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(email, "Valid!Pass123"))).StatusCode);
+
+        // Advance past 10-minute expiry
+        host.Clock.Advance(TimeSpan.FromMinutes(10).Add(TimeSpan.FromSeconds(1)));
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.PostAsJsonAsync("/api/v1/auth/verify-contact", new VerifyEmailRequest(email, firstCode))).StatusCode);
+
+        // Resend issues a new code and invalidates old
+        Assert.Equal(HttpStatusCode.Accepted,
+            (await client.PostAsJsonAsync("/api/v1/auth/resend-verification", new EmailRequest(email))).StatusCode);
+        var secondCode = host.Email.VerificationToken;
+        Assert.NotNull(secondCode);
+        Assert.Matches(@"^\d{6}$", secondCode);
+
+        // Verify succeeds once
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.PostAsJsonAsync("/api/v1/auth/verify-contact", new VerifyEmailRequest(email, secondCode))).StatusCode);
+
+        // Single-use: second attempt with same code fails
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.PostAsJsonAsync("/api/v1/auth/verify-contact", new VerifyEmailRequest(email, secondCode))).StatusCode);
+
+        // Login succeeds after verification
+        Assert.Equal(HttpStatusCode.OK,
+            (await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(email, "Valid!Pass123"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Otp_invalidates_after_five_failed_attempts_and_enforces_resend_limits()
+    {
+        using var host = new AuthHost();
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        var streamId = Guid.Parse("44444444-4444-4444-4444-444444444444");
+        var email = "otp-attempts@example.test";
+
+        Assert.Equal(HttpStatusCode.Accepted,
+            (await client.PostAsJsonAsync("/api/v1/auth/register/student",
+                new RegisterStudentRequest(email, "Valid!Pass123", "Student Attempts", 12, "Tamil", streamId, null, null))).StatusCode);
+        var validCode = host.Email.VerificationToken!;
+        var wrongCode = validCode == "000000" ? "000001" : "000000";
+
+        // 5 failed attempts
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized,
+                (await client.PostAsJsonAsync("/api/v1/auth/verify-contact", new VerifyEmailRequest(email, wrongCode))).StatusCode);
+        }
+
+        // Even the valid code is now rejected
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.PostAsJsonAsync("/api/v1/auth/verify-contact", new VerifyEmailRequest(email, validCode))).StatusCode);
+
+        // Cooldown: immediate resend returns 202 but does NOT send a new code
+        var previousToken = host.Email.VerificationToken;
+        Assert.Equal(HttpStatusCode.Accepted,
+            (await client.PostAsJsonAsync("/api/v1/auth/resend-verification", new EmailRequest(email))).StatusCode);
+        Assert.Equal(previousToken, host.Email.VerificationToken);
+
+        // Advance past 60s cooldown -> resend succeeds
+        host.Clock.Advance(TimeSpan.FromSeconds(61));
+        Assert.Equal(HttpStatusCode.Accepted,
+            (await client.PostAsJsonAsync("/api/v1/auth/resend-verification", new EmailRequest(email))).StatusCode);
+        var newCode = host.Email.VerificationToken!;
+
+        // Old code still invalid, new code works
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.PostAsJsonAsync("/api/v1/auth/verify-contact", new VerifyEmailRequest(email, validCode))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.PostAsJsonAsync("/api/v1/auth/verify-contact", new VerifyEmailRequest(email, newCode))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Existing_unverified_account_without_otp_can_resend_and_verify()
+    {
+        using var host = new AuthHost();
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        var email = "legacy-unverified@example.test";
+
+        using (var scope = host.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = new ApplicationUser
+            {
+                Id = Guid.NewGuid(),
+                Email = email,
+                UserName = email,
+                FullName = "Legacy Unverified",
+                EmailConfirmed = false
+            };
+            Assert.True((await userManager.CreateAsync(user, "Valid!Pass123")).Succeeded);
+            Assert.True((await userManager.AddToRoleAsync(user, UserRoles.Student)).Succeeded);
+        }
+
+        Assert.Equal(HttpStatusCode.Accepted,
+            (await client.PostAsJsonAsync("/api/v1/auth/resend-verification", new EmailRequest(email))).StatusCode);
+        Assert.NotNull(host.Email.VerificationToken);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.PostAsJsonAsync("/api/v1/auth/verify-contact",
+                new VerifyEmailRequest(email, host.Email.VerificationToken!))).StatusCode);
     }
 
     internal static async Task RegisterAndVerify(HttpClient client, AuthHost host, string address)
@@ -401,6 +523,7 @@ public sealed class AuthFlowTests
     internal sealed class AuthHost(string? sqlConnection = null) : WebApplicationFactory<Program>
     {
         public TestEmailSender Email { get; } = new();
+        public TestTimeProvider Clock { get; } = new();
         private readonly string _databaseName = Guid.NewGuid().ToString();
 
         public new HttpClient CreateClient(WebApplicationFactoryClientOptions options)
@@ -428,8 +551,17 @@ public sealed class AuthFlowTests
                 });
                 services.RemoveAll<IEmailNotificationSender>();
                 services.AddSingleton<IEmailNotificationSender>(Email);
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(Clock);
             });
         }
+    }
+
+    internal sealed class TestTimeProvider : TimeProvider
+    {
+        private DateTimeOffset _utcNow = new(2026, 11, 25, 10, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => _utcNow;
+        public void Advance(TimeSpan delta) => _utcNow = _utcNow.Add(delta);
     }
 
     internal sealed class TestEmailSender : IEmailNotificationSender

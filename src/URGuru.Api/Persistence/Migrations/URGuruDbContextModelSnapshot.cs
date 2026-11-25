@@ -837,6 +837,8 @@ namespace URGuru.Api.Persistence.Migrations
 
                     b.HasIndex("TeacherProfileId");
 
+                    b.HasIndex("TeacherProfileId", "Status");
+
                     b.HasIndex("Status", "Grade", "Medium");
 
                     b.ToTable("ClassOfferings", "classes", t =>
@@ -855,7 +857,7 @@ namespace URGuru.Api.Persistence.Migrations
 
                     b.HasKey("ClassOfferingId", "SubjectId");
 
-                    b.HasIndex("SubjectId");
+                    b.HasIndex("SubjectId", "ClassOfferingId");
 
                     b.ToTable("ClassSubjects", "classes");
                 });
@@ -1457,6 +1459,56 @@ namespace URGuru.Api.Persistence.Migrations
                         .HasFilter("[NormalizedUserName] IS NOT NULL");
 
                     b.ToTable("Users", "identity");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.Identity.Domain.EmailVerificationOtp", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<DateTimeOffset?>("ConsumedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("FailedAttempts")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTimeOffset?>("InvalidatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Nonce")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAtUtc");
+
+                    b.HasIndex("UserId", "Purpose", "CreatedAtUtc");
+
+                    b.ToTable("EmailVerificationOtps", "identity");
                 });
 
             modelBuilder.Entity("URGuru.Modules.Identity.Domain.UserSession", b =>
@@ -2115,6 +2167,8 @@ namespace URGuru.Api.Persistence.Migrations
 
                     b.HasIndex("VerifiedByAdminId");
 
+                    b.HasIndex("VerificationStatus", "Id");
+
                     b.ToTable("TeacherProfiles", "profiles");
                 });
 
@@ -2756,6 +2810,17 @@ namespace URGuru.Api.Persistence.Migrations
                     b.Navigation("ForumComment");
 
                     b.Navigation("ForumPost");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.Identity.Domain.EmailVerificationOtp", b =>
+                {
+                    b.HasOne("URGuru.Modules.Identity.Domain.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("URGuru.Modules.Identity.Domain.UserSession", b =>

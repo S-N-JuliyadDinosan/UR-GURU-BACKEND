@@ -57,7 +57,7 @@ public sealed class IdentityEmailTests
         var body = await received;
         Assert.Contains(token, DecodeBody(body));
         Assert.Contains("student@example.test", body);
-        Assert.Contains(reset ? "Reset your UR GURU password" : "Verify your UR GURU email", body);
+        Assert.Contains(reset ? "Reset your UR GURU password" : "Your UR GURU verification code", body);
     }
 
     [Fact]
@@ -82,8 +82,6 @@ public sealed class IdentityEmailTests
             await sender.SendVerificationAsync("test@example.test", "test-token", CancellationToken.None);
             var file = Assert.Single(Directory.GetFiles(Path.Combine(root, "artifacts", "identity-email"), "*.eml"));
             var message = await File.ReadAllTextAsync(file);
-            Assert.Contains("Content-Transfer-Encoding: 7bit", message, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("test-token", message);
             Assert.Contains("test-token", DecodeBody(message));
             Assert.Contains("test@example.test", message);
         }
@@ -91,6 +89,38 @@ public sealed class IdentityEmailTests
         {
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public void Verification_email_includes_required_copy_leading_zero_escaping_and_logo_fallback()
+    {
+        using var prodMessage = IdentityEmailContent.BuildVerificationMessage(
+            "noreply@example.test", "student@example.test", "004219", isDevelopmentMailbox: false);
+        Assert.Equal("Your UR GURU verification code", prodMessage.Subject);
+        Assert.Equal(2, prodMessage.AlternateViews.Count);
+
+        using var plainReader = new StreamReader(prodMessage.AlternateViews[0].ContentStream);
+        var plain = plainReader.ReadToEnd();
+        Assert.Contains("WELCOME TO UR GURU", plain);
+        Assert.Contains("Verify your email", plain);
+        Assert.Contains("004219", plain);
+        Assert.Contains("This code expires in 10 minutes.", plain);
+        Assert.Contains("Never share this code with anyone.", plain);
+        Assert.DoesNotContain("DEVELOPMENT ONLY", plain);
+
+        using var htmlReader = new StreamReader(prodMessage.AlternateViews[1].ContentStream);
+        var html = htmlReader.ReadToEnd();
+        Assert.Contains("004219", html);
+        Assert.Contains("cid:ur-guru-logo", html);
+        Assert.Contains("alt=\"UR GURU\"", html);
+        Assert.Contains("This code expires in 10 minutes.", html);
+        Assert.Contains("Never share this code with anyone.", html);
+        Assert.DoesNotContain("DEVELOPMENT ONLY", html);
+
+        var escapedHtml = IdentityEmailContent.BuildVerificationHtml("<script>001</script>", isDevelopmentMailbox: true);
+        Assert.Contains("&lt;script&gt;001&lt;/script&gt;", escapedHtml);
+        Assert.DoesNotContain("<script>001</script>", escapedHtml);
+        Assert.Contains("DEVELOPMENT ONLY", escapedHtml);
     }
 
     private sealed class TestEnvironment : IWebHostEnvironment
@@ -125,14 +155,25 @@ public sealed class IdentityEmailTests
 
     private static string DecodeBody(string message)
     {
-        // The decoder also accepts messages reconstructed with Unix line endings.
+        // SMTP and pickup-directory messages may use different line endings and transfer encodings.
         message = message.Replace("\r\n", "\n");
         var separator = message.IndexOf("\n\n", StringComparison.Ordinal);
         Assert.True(separator >= 0);
         var headers = message[..separator];
         var body = message[(separator + 2)..];
+        var boundary = System.Text.RegularExpressions.Regex.Match(headers,
+            "boundary=\\\"?([^\\\";\\s]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (headers.Contains("multipart/", StringComparison.OrdinalIgnoreCase) && boundary.Success)
+        {
+            foreach (var part in body.Split("--" + boundary.Groups[1].Value, StringSplitOptions.None))
+            {
+                if (part.Contains("Content-Type: text/plain", StringComparison.OrdinalIgnoreCase))
+                    return DecodeBody(part.TrimStart('\n'));
+            }
+            throw new Xunit.Sdk.XunitException("Multipart message has no text/plain part.");
+        }
         if (headers.Contains("Content-Transfer-Encoding: base64", StringComparison.OrdinalIgnoreCase))
-            return Encoding.UTF8.GetString(Convert.FromBase64String(body));
+            return Encoding.UTF8.GetString(Convert.FromBase64String(body.Trim()));
         if (headers.Contains("Content-Transfer-Encoding: quoted-printable", StringComparison.OrdinalIgnoreCase))
             return System.Text.RegularExpressions.Regex.Replace(body.Replace("=\n", ""), "=([0-9A-Fa-f]{2})",
                 match => ((char)Convert.ToByte(match.Groups[1].Value, 16)).ToString());

@@ -35,6 +35,7 @@ public sealed class ClassesEntityConfigurations :
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(c => c.TeacherProfileId);
+        builder.HasIndex(c => new { c.TeacherProfileId, c.Status });
         builder.HasIndex(c => new { c.Status, c.Grade, c.Medium });
     }
 
@@ -42,6 +43,7 @@ public sealed class ClassesEntityConfigurations :
     {
         builder.ToTable("ClassSubjects", "classes");
         builder.HasKey(cs => new { cs.ClassOfferingId, cs.SubjectId });
+        builder.HasIndex(cs => new { cs.SubjectId, cs.ClassOfferingId });
     }
 
     public void Configure(EntityTypeBuilder<ClassBatch> builder)

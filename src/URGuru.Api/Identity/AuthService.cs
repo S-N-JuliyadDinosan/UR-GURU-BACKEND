@@ -1,5 +1,8 @@
 using System.Data;
+using System.Globalization;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -17,6 +20,8 @@ public sealed class AuthService(
     AuthTokenIssuer tokens,
     IEmailNotificationSender email,
     JwtOptions options,
+    OtpOptions otpOptions,
+    TimeProvider clock,
     ILogger<AuthService> logger)
 {
     public async Task<IResult> RegisterStudent(RegisterStudentRequest request, CancellationToken ct)
@@ -93,8 +98,9 @@ public sealed class AuthService(
         await db.SaveChangesAsync(ct);
         if (tx is not null) await tx.CommitAsync(ct);
 
-        var token = await users.GenerateEmailConfirmationTokenAsync(user);
-        if (!await Deliver(() => email.SendVerificationAsync(normalized, token, ct), ct)) return EmailUnavailable();
+        var code = await IssueVerificationOtpAsync(user.Id, ct);
+        if (code is not null && !await Deliver(() => email.SendVerificationAsync(normalized, code, ct), ct))
+            return EmailUnavailable();
         return Accepted();
     }
 
@@ -183,14 +189,70 @@ public sealed class AuthService(
         return Results.NoContent();
     }
 
-    public async Task<IResult> VerifyEmail(VerifyEmailRequest request)
+    public async Task<IResult> VerifyEmail(VerifyEmailRequest request, CancellationToken ct)
     {
         if (!ValidEmail(request.Email)) return InvalidCredentials();
-        var user = await users.FindByEmailAsync(request.Email?.Trim() ?? "");
-        if (user is null || user.EmailConfirmed || !user.IsActive || user.SuspendedAtUtc is not null ||
-            string.IsNullOrWhiteSpace(request.Token) || request.Token.Length > 4096) return InvalidCredentials();
-        var result = await users.ConfirmEmailAsync(user, request.Token);
-        return result.Succeeded ? Results.NoContent() : InvalidCredentials();
+        if (!ValidOtpCode(request.Code))
+            return Results.BadRequest(new { error = "Verification code must be a 6-digit number." });
+
+        await using var tx = await StartTransaction(ct);
+        var user = await users.FindByEmailAsync(request.Email.Trim());
+        if (user is null || user.EmailConfirmed || !user.IsActive || user.SuspendedAtUtc is not null)
+            return InvalidCredentials();
+
+        const string purpose = "EmailVerification";
+        var now = clock.GetUtcNow();
+        var otp = await db.EmailVerificationOtps
+            .Where(o => o.UserId == user.Id && o.Purpose == purpose && o.ConsumedAtUtc == null && o.InvalidatedAtUtc == null)
+            .OrderByDescending(o => o.CreatedAtUtc)
+            .FirstOrDefaultAsync(ct);
+
+        if (otp is null) return InvalidCredentials();
+
+        if (otp.ExpiresAtUtc <= now)
+        {
+            otp.InvalidatedAtUtc = now;
+            await db.SaveChangesAsync(ct);
+            if (tx is not null) await tx.CommitAsync(ct);
+            return InvalidCredentials();
+        }
+
+        if (!VerifyOtpHash(user.Id, purpose, otp.Nonce, request.Code, otp.CodeHash))
+        {
+            otp.FailedAttempts++;
+            if (otp.FailedAttempts >= otpOptions.MaxFailedAttempts)
+                otp.InvalidatedAtUtc = now;
+            await db.SaveChangesAsync(ct);
+            if (tx is not null) await tx.CommitAsync(ct);
+            return InvalidCredentials();
+        }
+
+        if (db.Database.IsRelational())
+        {
+            var updated = await db.EmailVerificationOtps
+                .Where(o => o.Id == otp.Id && o.ConsumedAtUtc == null && o.InvalidatedAtUtc == null &&
+                            o.ExpiresAtUtc > now && o.FailedAttempts < otpOptions.MaxFailedAttempts)
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.ConsumedAtUtc, now), ct);
+            if (updated != 1) return InvalidCredentials();
+        }
+        else
+        {
+            if (otp.ConsumedAtUtc is not null || otp.InvalidatedAtUtc is not null)
+                return InvalidCredentials();
+            otp.ConsumedAtUtc = now;
+            await db.SaveChangesAsync(ct);
+        }
+
+        user.EmailConfirmed = true;
+        var result = await users.UpdateAsync(user);
+        if (!result.Succeeded)
+        {
+            if (tx is not null) await tx.RollbackAsync(ct);
+            return InvalidCredentials();
+        }
+
+        if (tx is not null) await tx.CommitAsync(ct);
+        return Results.NoContent();
     }
 
     public async Task<IResult> ResendVerification(EmailRequest request, CancellationToken ct)
@@ -200,8 +262,9 @@ public sealed class AuthService(
         var user = await users.FindByEmailAsync(request.Email?.Trim() ?? "");
         if (user is not null && user.IsActive && user.SuspendedAtUtc is null && !user.EmailConfirmed)
         {
-            var token = await users.GenerateEmailConfirmationTokenAsync(user);
-            if (!await Deliver(() => email.SendVerificationAsync(user.Email!, token, ct), ct)) return EmailUnavailable();
+            var code = await IssueVerificationOtpAsync(user.Id, ct);
+            if (code is not null && !await Deliver(() => email.SendVerificationAsync(user.Email!, code, ct), ct))
+                return EmailUnavailable();
         }
         return Accepted();
     }
@@ -327,6 +390,77 @@ public sealed class AuthService(
             return false;
         }
     }
+
+    private async Task<string?> IssueVerificationOtpAsync(Guid userId, CancellationToken ct)
+    {
+        const string purpose = "EmailVerification";
+        await using var tx = await StartTransaction(ct);
+        var now = clock.GetUtcNow();
+        var oneHourAgo = now.AddHours(-1);
+
+        var recentCount = await db.EmailVerificationOtps
+            .CountAsync(o => o.UserId == userId && o.Purpose == purpose && o.CreatedAtUtc >= oneHourAgo, ct);
+        if (recentCount >= otpOptions.MaxSendsPerHour)
+            return null;
+
+        var latestCreatedAt = await db.EmailVerificationOtps
+            .Where(o => o.UserId == userId && o.Purpose == purpose)
+            .OrderByDescending(o => o.CreatedAtUtc)
+            .Select(o => (DateTimeOffset?)o.CreatedAtUtc)
+            .FirstOrDefaultAsync(ct);
+
+        if (latestCreatedAt.HasValue && (now - latestCreatedAt.Value).TotalSeconds < otpOptions.ResendCooldownSeconds)
+            return null;
+
+        if (db.Database.IsRelational())
+        {
+            await db.EmailVerificationOtps
+                .Where(o => o.UserId == userId && o.Purpose == purpose && o.ConsumedAtUtc == null && o.InvalidatedAtUtc == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.InvalidatedAtUtc, now), ct);
+        }
+        else
+        {
+            var activeOtps = await db.EmailVerificationOtps
+                .Where(o => o.UserId == userId && o.Purpose == purpose && o.ConsumedAtUtc == null && o.InvalidatedAtUtc == null)
+                .ToListAsync(ct);
+            foreach (var active in activeOtps) active.InvalidatedAtUtc = now;
+        }
+
+        var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6", CultureInfo.InvariantCulture);
+        var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+        var otp = new EmailVerificationOtp
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Purpose = purpose,
+            Nonce = nonce,
+            CodeHash = ComputeOtpHash(userId, purpose, nonce, code),
+            FailedAttempts = 0,
+            CreatedAtUtc = now,
+            ExpiresAtUtc = now.AddMinutes(otpOptions.ExpiryMinutes)
+        };
+        db.EmailVerificationOtps.Add(otp);
+        await db.SaveChangesAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
+        return code;
+    }
+
+    private string ComputeOtpHash(Guid userId, string purpose, string nonce, string code)
+    {
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(otpOptions.Secret));
+        var payload = $"{userId:N}:{purpose}:{nonce}:{code}";
+        return Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(payload)));
+    }
+
+    private bool VerifyOtpHash(Guid userId, string purpose, string nonce, string code, string expectedHash)
+    {
+        var actual = Convert.FromHexString(ComputeOtpHash(userId, purpose, nonce, code));
+        var expected = Convert.FromHexString(expectedHash);
+        return actual.Length == expected.Length && CryptographicOperations.FixedTimeEquals(actual, expected);
+    }
+
+    private static bool ValidOtpCode(string? code) =>
+        !string.IsNullOrEmpty(code) && code.Length == 6 && code.All(char.IsAsciiDigit);
 
     private static IResult Accepted() => Results.Accepted();
     private static IResult InvalidCredentials() => Results.Unauthorized();
