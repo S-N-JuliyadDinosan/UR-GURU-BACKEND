@@ -12,6 +12,7 @@ using URGuru.Api.Identity;
 using URGuru.Api.Users;
 using URGuru.Api.Profiles;
 using URGuru.Api.Curriculum;
+using URGuru.Api.Discovery;
 using URGuru.Integrations.Abstractions;
 using URGuru.Integrations.ObjectStorage;
 using URGuru.Modules.Profiles.Domain;
@@ -120,6 +121,7 @@ builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<StudentProfileService>();
 builder.Services.AddScoped<CurriculumService>();
 builder.Services.AddScoped<TeacherProfileService>();
+builder.Services.AddScoped<DiscoveryService>();
 builder.Services.AddScoped<TeacherIdentityDocumentService>();
 
 var storageSection = builder.Configuration.GetSection(PrivateStorageOptions.SectionName);
@@ -174,6 +176,12 @@ builder.Services.AddRateLimiter(options =>
         _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
+        }));
+    options.AddPolicy("public-read", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 120, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
         }));
 });
 
@@ -340,6 +348,7 @@ app.MapUserEndpoints();
 app.MapStudentProfileEndpoints();
 app.MapCurriculumEndpoints();
 app.MapTeacherProfileEndpoints();
+app.MapDiscoveryEndpoints();
 
 if (app.Environment.IsDevelopment())
 {

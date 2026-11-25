@@ -25,6 +25,7 @@ public sealed class ProfilesEntityConfigurations :
         builder.ToTable("TeacherProfiles", "profiles");
         builder.HasKey(p => p.Id);
         builder.HasIndex(p => p.UserId).IsUnique();
+        builder.HasIndex(p => new { p.VerificationStatus, p.Id });
         builder.Property(p => p.Headline).HasMaxLength(200);
         builder.Property(p => p.Bio).HasMaxLength(2000);
         builder.Property(p => p.NicNumber).HasMaxLength(20).IsRequired();

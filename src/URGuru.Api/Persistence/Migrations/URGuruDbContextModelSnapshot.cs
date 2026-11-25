@@ -837,6 +837,8 @@ namespace URGuru.Api.Persistence.Migrations
 
                     b.HasIndex("TeacherProfileId");
 
+                    b.HasIndex("TeacherProfileId", "Status");
+
                     b.HasIndex("Status", "Grade", "Medium");
 
                     b.ToTable("ClassOfferings", "classes", t =>
@@ -855,7 +857,7 @@ namespace URGuru.Api.Persistence.Migrations
 
                     b.HasKey("ClassOfferingId", "SubjectId");
 
-                    b.HasIndex("SubjectId");
+                    b.HasIndex("SubjectId", "ClassOfferingId");
 
                     b.ToTable("ClassSubjects", "classes");
                 });
@@ -2114,6 +2116,8 @@ namespace URGuru.Api.Persistence.Migrations
                         .IsUnique();
 
                     b.HasIndex("VerifiedByAdminId");
+
+                    b.HasIndex("VerificationStatus", "Id");
 
                     b.ToTable("TeacherProfiles", "profiles");
                 });
