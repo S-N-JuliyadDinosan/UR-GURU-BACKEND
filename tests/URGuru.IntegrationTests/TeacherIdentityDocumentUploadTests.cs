@@ -569,6 +569,7 @@ public sealed class TeacherIdentityDocumentUploadTests
             builder.UseEnvironment("Production");
             builder.ConfigureLogging(l => l.ClearProviders());
             builder.UseSetting("Jwt:Key", "A_VERY_STRONG_PRODUCTION_SECRET_KEY_1234567890_EXCEEDS_32_CHARS!");
+            builder.UseSetting("Otp:Secret", "A_DISTINCT_STRONG_PRODUCTION_OTP_SECRET_1234567890_EXCEEDS_32_CHARS!");
             builder.UseSetting("Jwt:Issuer", "https://api.urguru.lk");
             builder.UseSetting("Jwt:Audience", "urguru-clients");
             builder.UseSetting("ConnectionStrings:SqlServer", "Server=localhost;Database=URGuru_Test;Trusted_Connection=True;TrustServerCertificate=True;");
