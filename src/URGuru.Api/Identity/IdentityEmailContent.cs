@@ -121,7 +121,7 @@ public static class IdentityEmailContent
                             </tr>
                           </table>
                           <p style="margin:0 0 20px 0;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#10285C;font-weight:600;text-align:center;">
-                            This code expires in <strong>10 minutes.</strong>
+                            This code expires in 10 minutes.
                           </p>
                           <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 24px 0;">
                             <tr>
