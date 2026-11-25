@@ -57,7 +57,7 @@ public sealed class IdentityEmailTests
         var body = await received;
         Assert.Contains(token, DecodeBody(body));
         Assert.Contains("student@example.test", body);
-        Assert.Contains(reset ? "Reset your UR GURU password" : "Verify your UR GURU email", body);
+        Assert.Contains(reset ? "Reset your UR GURU password" : "Your UR GURU verification code", body);
     }
 
     [Fact]
@@ -89,6 +89,38 @@ public sealed class IdentityEmailTests
         {
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public void Verification_email_includes_required_copy_leading_zero_escaping_and_logo_fallback()
+    {
+        using var prodMessage = IdentityEmailContent.BuildVerificationMessage(
+            "noreply@example.test", "student@example.test", "004219", isDevelopmentMailbox: false);
+        Assert.Equal("Your UR GURU verification code", prodMessage.Subject);
+        Assert.Equal(2, prodMessage.AlternateViews.Count);
+
+        using var plainReader = new StreamReader(prodMessage.AlternateViews[0].ContentStream);
+        var plain = plainReader.ReadToEnd();
+        Assert.Contains("WELCOME TO UR GURU", plain);
+        Assert.Contains("Verify your email", plain);
+        Assert.Contains("004219", plain);
+        Assert.Contains("This code expires in 10 minutes.", plain);
+        Assert.Contains("Never share this code with anyone.", plain);
+        Assert.DoesNotContain("DEVELOPMENT ONLY", plain);
+
+        using var htmlReader = new StreamReader(prodMessage.AlternateViews[1].ContentStream);
+        var html = htmlReader.ReadToEnd();
+        Assert.Contains("004219", html);
+        Assert.Contains("cid:ur-guru-logo", html);
+        Assert.Contains("alt=\"UR GURU\"", html);
+        Assert.Contains("This code expires in 10 minutes.", html);
+        Assert.Contains("Never share this code with anyone.", html);
+        Assert.DoesNotContain("DEVELOPMENT ONLY", html);
+
+        var escapedHtml = IdentityEmailContent.BuildVerificationHtml("<script>001</script>", isDevelopmentMailbox: true);
+        Assert.Contains("&lt;script&gt;001&lt;/script&gt;", escapedHtml);
+        Assert.DoesNotContain("<script>001</script>", escapedHtml);
+        Assert.Contains("DEVELOPMENT ONLY", escapedHtml);
     }
 
     private sealed class TestEnvironment : IWebHostEnvironment
