@@ -12,6 +12,7 @@ using URGuru.Api.Identity;
 using URGuru.Api.Users;
 using URGuru.Api.Profiles;
 using URGuru.Api.Curriculum;
+using URGuru.Api.Classes;
 using URGuru.Integrations.Abstractions;
 using URGuru.Integrations.ObjectStorage;
 using URGuru.Modules.Profiles.Domain;
@@ -121,6 +122,7 @@ builder.Services.AddScoped<StudentProfileService>();
 builder.Services.AddScoped<CurriculumService>();
 builder.Services.AddScoped<TeacherProfileService>();
 builder.Services.AddScoped<TeacherIdentityDocumentService>();
+builder.Services.AddScoped<ClassService>();
 
 var storageSection = builder.Configuration.GetSection(PrivateStorageOptions.SectionName);
 builder.Services.Configure<PrivateStorageOptions>(storageSection);
@@ -340,6 +342,7 @@ app.MapUserEndpoints();
 app.MapStudentProfileEndpoints();
 app.MapCurriculumEndpoints();
 app.MapTeacherProfileEndpoints();
+app.MapClassEndpoints();
 
 if (app.Environment.IsDevelopment())
 {
