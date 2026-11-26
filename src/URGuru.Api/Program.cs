@@ -14,6 +14,7 @@ using URGuru.Api.Profiles;
 using URGuru.Api.Curriculum;
 using URGuru.Api.Classes;
 using URGuru.Api.Discovery;
+using URGuru.Api.Demos;
 using URGuru.Integrations.Abstractions;
 using URGuru.Integrations.ObjectStorage;
 using URGuru.Modules.Profiles.Domain;
@@ -125,6 +126,10 @@ builder.Services.AddScoped<TeacherProfileService>();
 builder.Services.AddScoped<DiscoveryService>();
 builder.Services.AddScoped<TeacherIdentityDocumentService>();
 builder.Services.AddScoped<ClassService>();
+builder.Services.AddOptions<DemoOptions>().BindConfiguration(DemoOptions.SectionName)
+    .Validate(o => o.MaxFileSizeBytes is >= 1024 and <= 1073741824 &&
+        o.UploadExpiryMinutes is >= 1 and <= 120 && o.PlaybackExpirySeconds is >= 1 and <= 300 &&
+        o.AllowedContentTypes.Length > 0, "Invalid demo video settings.").ValidateOnStart();
 
 var storageSection = builder.Configuration.GetSection(PrivateStorageOptions.SectionName);
 builder.Services.Configure<PrivateStorageOptions>(storageSection);
@@ -371,6 +376,7 @@ app.MapCurriculumEndpoints();
 app.MapTeacherProfileEndpoints();
 app.MapClassEndpoints();
 app.MapDiscoveryEndpoints();
+app.MapDemoEndpoints();
 
 if (app.Environment.IsDevelopment())
 {

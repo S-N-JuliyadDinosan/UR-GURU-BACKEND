@@ -17,6 +17,7 @@ public sealed class MediaEntityConfigurations :
         builder.Property(v => v.ProviderAssetId).HasMaxLength(200);
         builder.Property(v => v.ContentType).HasMaxLength(100).IsRequired();
         builder.Property(v => v.RejectionReason).HasMaxLength(500);
+        builder.Property(v => v.RightsEvidence).HasMaxLength(1000);
         builder.Property(v => v.ProcessingStatus).HasConversion<string>().HasMaxLength(50).IsRequired();
         builder.Property(v => v.ModerationStatus).HasConversion<string>().HasMaxLength(50).IsRequired();
 

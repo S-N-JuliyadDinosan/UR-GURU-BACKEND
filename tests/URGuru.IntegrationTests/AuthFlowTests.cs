@@ -520,7 +520,8 @@ public sealed class AuthFlowTests
         return (await response.Content.ReadFromJsonAsync<TokenResponse>())!;
     }
 
-    internal sealed class AuthHost(string? sqlConnection = null) : WebApplicationFactory<Program>
+    internal sealed class AuthHost(string? sqlConnection = null,
+        Action<IServiceCollection>? customizeServices = null) : WebApplicationFactory<Program>
     {
         public TestEmailSender Email { get; } = new();
         public TestTimeProvider Clock { get; } = new();
@@ -553,6 +554,7 @@ public sealed class AuthFlowTests
                 services.AddSingleton<IEmailNotificationSender>(Email);
                 services.RemoveAll<TimeProvider>();
                 services.AddSingleton<TimeProvider>(Clock);
+                customizeServices?.Invoke(services);
             });
         }
     }

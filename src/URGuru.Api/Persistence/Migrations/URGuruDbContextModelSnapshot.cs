@@ -1781,6 +1781,13 @@ namespace URGuru.Api.Persistence.Migrations
                     b.Property<Guid?>("ReviewedByAdminId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("RightsDeclared")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("RightsEvidence")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
                     b.Property<string>("SecureStorageKey")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -1793,6 +1800,12 @@ namespace URGuru.Api.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTimeOffset?>("UploadExpiresAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("UploadedAtUtc")
+                        .HasColumnType("datetimeoffset");
 
                     b.HasKey("Id");
 
