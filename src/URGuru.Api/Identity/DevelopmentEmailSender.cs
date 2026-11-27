@@ -35,6 +35,15 @@ public sealed class DevelopmentEmailSender : IEmailNotificationSender
     public Task SendPasswordResetAsync(string email, string token, CancellationToken cancellationToken) =>
         Save(email, "Reset your UR GURU password", token, cancellationToken);
 
+    public Task SendTeacherInterviewAsync(string email, DateTimeOffset scheduledAtUtc,
+        string meetLink, CancellationToken cancellationToken) =>
+        Save(email, "UR GURU teacher interview appointment",
+            $"{scheduledAtUtc:yyyy-MM-dd HH:mm} UTC (display in Asia/Colombo time)\n{meetLink}", cancellationToken);
+
+    public Task SendTeacherFinalDecisionAsync(string email, string decision, string reason,
+        CancellationToken cancellationToken) =>
+        Save(email, "UR GURU teacher application decision", $"{decision}\n{reason}", cancellationToken);
+
     private Task Save(string email, string subject, string token, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();

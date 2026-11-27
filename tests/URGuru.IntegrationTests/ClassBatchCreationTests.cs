@@ -67,6 +67,15 @@ public sealed class ClassBatchCreationTests
             new VerifyEmailRequest(email, host.Email.VerificationToken!));
         Assert.Equal(HttpStatusCode.NoContent, verifyResponse.StatusCode);
 
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<URGuruDbContext>();
+            var profile = await db.TeacherProfiles.SingleAsync(p =>
+                db.Users.Any(u => u.Id == p.UserId && u.Email == email));
+            profile.VerificationStatus = VerificationStatus.Approved;
+            profile.VerifiedAtUtc = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+        }
         var token = await AuthFlowTests.Login(client, email, password);
         return token.AccessToken;
     }
@@ -278,7 +287,7 @@ public sealed class ClassBatchCreationTests
     }
 
     [Fact]
-    public async Task Missing_teacher_profile_returns_404()
+    public async Task Missing_teacher_profile_revokes_approved_access()
     {
         using var host = new AuthFlowTests.AuthHost();
         using var client = CreateClient(host);
@@ -315,7 +324,7 @@ public sealed class ClassBatchCreationTests
         );
 
         var response = await client.PostAsync($"/api/v1/teacher/classes/{Guid.NewGuid()}/batches", CreateJson(payload));
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     [Fact]

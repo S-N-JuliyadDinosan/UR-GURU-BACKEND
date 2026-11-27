@@ -33,6 +33,35 @@ public sealed class SmtpIdentityEmailSender(IOptions<IdentityEmailOptions> optio
     public Task SendPasswordResetAsync(string email, string token, CancellationToken cancellationToken) =>
         Send(email, "Reset your UR GURU password", "password reset", token, cancellationToken);
 
+    public async Task SendTeacherInterviewAsync(string email, DateTimeOffset scheduledAtUtc,
+        string meetLink, CancellationToken cancellationToken)
+    {
+        if (!IsAvailable) throw new InvalidOperationException("Identity email delivery is disabled.");
+        var settings = options.Value;
+        using var message = new MailMessage(new MailAddress(settings.FromAddress), new MailAddress(email))
+        {
+            Subject = "UR GURU teacher interview appointment",
+            IsBodyHtml = false,
+            Body = $"Your teacher interview is scheduled for {scheduledAtUtc:yyyy-MM-dd HH:mm} UTC " +
+                   $"(display in Asia/Colombo time). Join using: {meetLink}"
+        };
+        await SendMessageAsync(message, settings, cancellationToken);
+    }
+
+    public async Task SendTeacherFinalDecisionAsync(string email, string decision, string reason,
+        CancellationToken cancellationToken)
+    {
+        if (!IsAvailable) throw new InvalidOperationException("Identity email delivery is disabled.");
+        var settings = options.Value;
+        using var message = new MailMessage(new MailAddress(settings.FromAddress), new MailAddress(email))
+        {
+            Subject = "UR GURU teacher application decision",
+            IsBodyHtml = false,
+            Body = $"Your teacher application decision: {decision}.\nReason: {reason}"
+        };
+        await SendMessageAsync(message, settings, cancellationToken);
+    }
+
     private async Task Send(string address, string subject, string purpose, string token, CancellationToken ct)
     {
         if (!IsAvailable) throw new InvalidOperationException("Identity email delivery is disabled.");

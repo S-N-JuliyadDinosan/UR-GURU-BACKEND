@@ -300,7 +300,7 @@ public class TeacherBatchRescheduleTests
     }
 
     [Fact]
-    public async Task Missing_teacher_profile_returns_404()
+    public async Task Missing_teacher_profile_cannot_reschedule()
     {
         using var host = new AuthFlowTests.AuthHost();
         var client = CreateClient(host);
@@ -331,7 +331,7 @@ public class TeacherBatchRescheduleTests
             startsOn = "2027-02-01"
         });
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [Fact]

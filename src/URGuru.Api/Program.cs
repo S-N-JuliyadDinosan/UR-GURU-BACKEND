@@ -125,6 +125,10 @@ builder.Services.AddScoped<CurriculumService>();
 builder.Services.AddScoped<TeacherProfileService>();
 builder.Services.AddScoped<DiscoveryService>();
 builder.Services.AddScoped<TeacherIdentityDocumentService>();
+builder.Services.AddScoped<TeacherApplicationService>();
+builder.Services.AddScoped<TeacherPrecheckService>();
+builder.Services.AddScoped<TeacherInterviewService>();
+builder.Services.AddScoped<TeacherFinalReviewService>();
 builder.Services.AddScoped<ClassService>();
 builder.Services.AddOptions<DemoOptions>().BindConfiguration(DemoOptions.SectionName)
     .Validate(o => o.MaxFileSizeBytes is >= 1024 and <= 1073741824 &&
@@ -327,6 +331,9 @@ builder.Services.AddAuthorization(options =>
 
     options.AddPolicy(AuthorizationPolicies.AdminOnly, policy =>
         policy.RequireRole(UserRoles.Admin));
+
+    options.AddPolicy(AuthorizationPolicies.HrOnly, policy =>
+        policy.RequireRole(UserRoles.Hr));
 
     options.AddPolicy(AuthorizationPolicies.ApprovedTeacher, policy =>
         policy.RequireRole(UserRoles.Teacher).RequireClaim(AuthTokenIssuer.TeacherVerifiedClaim, "true"));

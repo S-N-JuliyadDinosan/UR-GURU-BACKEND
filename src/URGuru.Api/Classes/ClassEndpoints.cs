@@ -24,7 +24,7 @@ public static class ClassEndpoints
             ClassService service,
             CancellationToken ct) =>
             service.CreateClassOfferingAsync(principal, request, ct))
-            .RequireAuthorization(AuthorizationPolicies.TeacherOnly)
+            .RequireAuthorization(AuthorizationPolicies.ApprovedTeacher)
             .Accepts<CreateClassOfferingRequest>("application/json")
             .Produces<ClassOfferingResponse>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -42,7 +42,7 @@ public static class ClassEndpoints
             ClassService service,
             CancellationToken ct) =>
             service.GetTeacherClassesAsync(principal, page, pageSize, status, ct))
-            .RequireAuthorization(AuthorizationPolicies.TeacherOnly)
+            .RequireAuthorization(AuthorizationPolicies.ApprovedTeacher)
             .Produces<PagedResult<ClassOfferingResponse>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status401Unauthorized)
@@ -58,7 +58,7 @@ public static class ClassEndpoints
             ClassService service,
             CancellationToken ct) =>
             service.UpdateClassOfferingAsync(classId, principal, httpContext, ct))
-            .RequireAuthorization(AuthorizationPolicies.TeacherOnly)
+            .RequireAuthorization(AuthorizationPolicies.ApprovedTeacher)
             .Accepts<UpdateClassOfferingRequest>("application/json")
             .Produces<ClassOfferingResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -76,7 +76,7 @@ public static class ClassEndpoints
             ClassService service,
             CancellationToken ct) =>
             service.CreateClassBatchAsync(classId, principal, request, ct))
-            .RequireAuthorization(AuthorizationPolicies.TeacherOnly)
+            .RequireAuthorization(AuthorizationPolicies.ApprovedTeacher)
             .Accepts<CreateClassBatchRequest>("application/json")
             .Produces<ClassBatchResponse>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -103,7 +103,7 @@ public static class ClassEndpoints
             ClassService service,
             CancellationToken ct) =>
             service.UpdateClassBatchAsync(batchId, principal, httpContext, ct))
-            .RequireAuthorization(AuthorizationPolicies.TeacherOnly)
+            .RequireAuthorization(AuthorizationPolicies.ApprovedTeacher)
             .Accepts<UpdateClassBatchRequest>("application/json")
             .Produces<ClassBatchResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -123,7 +123,7 @@ public static class ClassEndpoints
             ClassService service,
             CancellationToken ct) =>
             service.GetBatchStudentsAsync(batchId, principal, page, pageSize, status, ct))
-            .RequireAuthorization(AuthorizationPolicies.TeacherOnly)
+            .RequireAuthorization(AuthorizationPolicies.ApprovedTeacher)
             .Produces<PagedResult<TeacherBatchStudentDto>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status401Unauthorized)
@@ -139,7 +139,7 @@ public static class ClassEndpoints
             ClassService service,
             CancellationToken ct) =>
             service.RescheduleClassBatchAsync(batchId, principal, httpContext, ct))
-            .RequireAuthorization(AuthorizationPolicies.TeacherOnly)
+            .RequireAuthorization(AuthorizationPolicies.ApprovedTeacher)
             .Accepts<RescheduleBatchRequest>("application/json")
             .Produces<RescheduleBatchResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)

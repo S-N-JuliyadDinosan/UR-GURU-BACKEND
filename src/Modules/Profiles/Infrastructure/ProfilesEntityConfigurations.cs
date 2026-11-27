@@ -29,6 +29,14 @@ public sealed class ProfilesEntityConfigurations :
         builder.Property(p => p.Headline).HasMaxLength(200);
         builder.Property(p => p.Bio).HasMaxLength(2000);
         builder.Property(p => p.NicNumber).HasMaxLength(20).IsRequired();
+        builder.Property(p => p.ContactNumber).HasMaxLength(30);
+        builder.Property(p => p.DistrictCity).HasMaxLength(100);
+        builder.Property(p => p.NicCheckStatus).HasMaxLength(40);
+        builder.Property(p => p.ApplicationStage).HasMaxLength(30);
+        builder.Property(p => p.CurrentOccupation).HasMaxLength(200);
+        builder.Property(p => p.TeachingMedium).HasMaxLength(20);
+        builder.Property(p => p.InformationRequest).HasMaxLength(1000);
+        builder.Property(p => p.ApplicationVersion).IsConcurrencyToken();
         builder.HasIndex(p => p.NicNumber);
 
         builder.HasMany(p => p.IdentityDocuments)

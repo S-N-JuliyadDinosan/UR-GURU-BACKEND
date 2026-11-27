@@ -66,6 +66,15 @@ public sealed class ClassBatchUpdateTests
             new VerifyEmailRequest(email, host.Email.VerificationToken!));
         Assert.Equal(HttpStatusCode.NoContent, verifyResponse.StatusCode);
 
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<URGuruDbContext>();
+            var profile = await db.TeacherProfiles.SingleAsync(p =>
+                db.Users.Any(u => u.Id == p.UserId && u.Email == email));
+            profile.VerificationStatus = VerificationStatus.Approved;
+            profile.VerifiedAtUtc = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+        }
         var token = await AuthFlowTests.Login(client, email, password);
         return token.AccessToken;
     }

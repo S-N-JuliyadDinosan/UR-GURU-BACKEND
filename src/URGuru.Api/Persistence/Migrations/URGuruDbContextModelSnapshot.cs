@@ -1374,6 +1374,14 @@ namespace URGuru.Api.Persistence.Migrations
                             Description = "Platform Administrator",
                             Name = "Admin",
                             NormalizedName = "ADMIN"
+                        },
+                        new
+                        {
+                            Id = new Guid("99999999-9999-9999-9999-999999999999"),
+                            ConcurrencyStamp = "f02f2e3f-4367-4166-8824-7000b786859e",
+                            Description = "Teacher interview staff",
+                            Name = "HR",
+                            NormalizedName = "HR"
                         });
                 });
 
@@ -2095,6 +2103,94 @@ namespace URGuru.Api.Persistence.Migrations
                     b.ToTable("StudentProfiles", "profiles");
                 });
 
+            modelBuilder.Entity("URGuru.Modules.Profiles.Domain.TeacherApplicationReview", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTimeOffset>("ReviewedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("ReviewedByAdminId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TeacherProfileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReviewedByAdminId");
+
+                    b.HasIndex("TeacherProfileId", "ReviewedAtUtc");
+
+                    b.ToTable("TeacherApplicationReviews", "profiles");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.Profiles.Domain.TeacherApplicationSubject", b =>
+                {
+                    b.Property<Guid>("TeacherProfileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SubjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("TeacherProfileId", "SubjectId");
+
+                    b.HasIndex("SubjectId");
+
+                    b.ToTable("TeacherApplicationSubjects", "profiles");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.Profiles.Domain.TeacherFinalReview", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("NotificationStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTimeOffset>("ReviewedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("ReviewedByAdminId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TeacherProfileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReviewedByAdminId");
+
+                    b.HasIndex("TeacherProfileId", "ReviewedAtUtc");
+
+                    b.ToTable("TeacherFinalReviews", "profiles");
+                });
+
             modelBuilder.Entity("URGuru.Modules.Profiles.Domain.TeacherIdentityDocument", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2132,26 +2228,131 @@ namespace URGuru.Api.Persistence.Migrations
                     b.ToTable("TeacherIdentityDocuments", "profiles");
                 });
 
+            modelBuilder.Entity("URGuru.Modules.Profiles.Domain.TeacherInterview", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("MeetLink")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("NotificationStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<DateTimeOffset?>("ResultAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ResultByHrId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ScheduledAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("ScheduledByHrId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TeacherProfileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ResultByHrId");
+
+                    b.HasIndex("ScheduledByHrId");
+
+                    b.HasIndex("TeacherProfileId", "CreatedAtUtc");
+
+                    b.ToTable("TeacherInterviews", "profiles");
+                });
+
             modelBuilder.Entity("URGuru.Modules.Profiles.Domain.TeacherProfile", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("ApplicationStage")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTimeOffset?>("ApplicationSubmittedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("ApplicationVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
                     b.Property<string>("Bio")
                         .IsRequired()
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
 
+                    b.Property<string>("ContactNumber")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("CurrentOccupation")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateOnly?>("DateOfBirth")
+                        .HasColumnType("date");
+
+                    b.Property<string>("DistrictCity")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int?>("ExperienceMonths")
+                        .HasColumnType("int");
 
                     b.Property<string>("Headline")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<string>("InformationRequest")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("NicCheckStatus")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
                     b.Property<string>("NicNumber")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<bool>("PossibleNicDuplicate")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("TeachingMedium")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
@@ -2976,6 +3177,51 @@ namespace URGuru.Api.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("URGuru.Modules.Profiles.Domain.TeacherApplicationReview", b =>
+                {
+                    b.HasOne("URGuru.Modules.Identity.Domain.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewedByAdminId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("URGuru.Modules.Profiles.Domain.TeacherProfile", null)
+                        .WithMany()
+                        .HasForeignKey("TeacherProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("URGuru.Modules.Profiles.Domain.TeacherApplicationSubject", b =>
+                {
+                    b.HasOne("URGuru.Modules.Catalog.Domain.Subject", null)
+                        .WithMany()
+                        .HasForeignKey("SubjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("URGuru.Modules.Profiles.Domain.TeacherProfile", null)
+                        .WithMany()
+                        .HasForeignKey("TeacherProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("URGuru.Modules.Profiles.Domain.TeacherFinalReview", b =>
+                {
+                    b.HasOne("URGuru.Modules.Identity.Domain.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewedByAdminId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("URGuru.Modules.Profiles.Domain.TeacherProfile", null)
+                        .WithMany()
+                        .HasForeignKey("TeacherProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("URGuru.Modules.Profiles.Domain.TeacherIdentityDocument", b =>
                 {
                     b.HasOne("URGuru.Modules.Profiles.Domain.TeacherProfile", "TeacherProfile")
@@ -2985,6 +3231,26 @@ namespace URGuru.Api.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("TeacherProfile");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.Profiles.Domain.TeacherInterview", b =>
+                {
+                    b.HasOne("URGuru.Modules.Identity.Domain.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ResultByHrId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("URGuru.Modules.Identity.Domain.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ScheduledByHrId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("URGuru.Modules.Profiles.Domain.TeacherProfile", null)
+                        .WithMany()
+                        .HasForeignKey("TeacherProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("URGuru.Modules.Profiles.Domain.TeacherProfile", b =>
