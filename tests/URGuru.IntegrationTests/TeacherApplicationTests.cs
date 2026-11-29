@@ -6,6 +6,7 @@ using System.Buffers.Binary;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using SkiaSharp;
 using URGuru.Api.Identity;
 using URGuru.Api.Persistence;
 using URGuru.Api.Profiles;
@@ -88,20 +89,308 @@ public sealed class TeacherApplicationTests
             d.DocumentType == "Application_Face"));
     }
 
-    private static byte[] ValidPng()
+    [Fact]
+    public async Task Upload_accepts_synthetic_png_with_srgb_gama_phys_and_multiple_idat_for_each_slot()
+    {
+        using var host = new AuthFlowTests.AuthHost();
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        const string email = "png-ancillary@example.test";
+        await client.PostAsJsonAsync("/api/v1/auth/register/teacher", new RegisterTeacherRequest(
+            email, "Valid!Pass123", "Png Ancillary", "901234567V", null,
+            new DateOnly(1990, 1, 1), "0712345678", "Colombo"));
+        await client.PostAsJsonAsync("/api/v1/auth/verify-contact",
+            new VerifyEmailRequest(email, host.Email.VerificationToken!));
+        var token = await AuthFlowTests.Login(client, email, "Valid!Pass123");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
+
+        var png = BuildSyntheticPng(
+            width: 128,
+            height: 96,
+            colorType: 2,
+            ancillaryChunks:
+            [
+                ("sRGB", [0]),
+                ("gAMA", [0x00, 0x00, 0xB1, 0x8F]), // 45455
+                ("pHYs", [0x00, 0x00, 0x0E, 0xC3, 0x00, 0x00, 0x0E, 0xC3, 0x01]) // 3779 px/m, meter
+            ],
+            splitIdatChunks: 3);
+
+        async Task<TeacherApplicationResponse> UploadSlot(string slot)
+        {
+            using var body = new ByteArrayContent(png);
+            body.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+            var response = await client.PutAsync($"/api/v1/teachers/me/application/images/{slot}", body);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return (await response.Content.ReadFromJsonAsync<TeacherApplicationResponse>())!;
+        }
+
+        var afterFront = await UploadSlot("NIC_Front");
+        Assert.True(afterFront.NicFrontUploaded);
+        Assert.False(afterFront.NicBackUploaded);
+        Assert.False(afterFront.FacialImageUploaded);
+
+        var afterBack = await UploadSlot("NIC_Back");
+        Assert.True(afterBack.NicFrontUploaded);
+        Assert.True(afterBack.NicBackUploaded);
+        Assert.False(afterBack.FacialImageUploaded);
+
+        var afterFace = await UploadSlot("Face");
+        Assert.True(afterFace.NicFrontUploaded);
+        Assert.True(afterFace.NicBackUploaded);
+        Assert.True(afterFace.FacialImageUploaded);
+    }
+
+    [Fact]
+    public async Task Upload_rejects_malformed_ordered_truncated_unsupported_and_oversize_pngs()
+    {
+        using var host = new AuthFlowTests.AuthHost();
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        const string email = "png-negative@example.test";
+        await client.PostAsJsonAsync("/api/v1/auth/register/teacher", new RegisterTeacherRequest(
+            email, "Valid!Pass123", "Png Negative", "901234567V", null,
+            new DateOnly(1990, 1, 1), "0712345678", "Colombo"));
+        await client.PostAsJsonAsync("/api/v1/auth/verify-contact",
+            new VerifyEmailRequest(email, host.Email.VerificationToken!));
+        var token = await AuthFlowTests.Login(client, email, "Valid!Pass123");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
+
+        async Task<HttpResponseMessage> Upload(byte[] bytes)
+        {
+            using var body = new ByteArrayContent(bytes);
+            body.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+            return await client.PutAsync("/api/v1/teachers/me/application/images/NIC_Front", body);
+        }
+
+        // 1. Malformed CRC
+        var badCrc = BuildSyntheticPng(64, 64, 2, [("sRGB", [0])]);
+        badCrc[^1] ^= 0xFF;
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(badCrc)).StatusCode);
+
+        // 2. Invalid chunk length (sRGB must be 1 byte, gAMA must be 4 bytes and > 0, pHYs must be 9 bytes and unit <= 1)
+        var badSrgbLength = BuildSyntheticPng(64, 64, 2, [("sRGB", [0, 0])]);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(badSrgbLength)).StatusCode);
+
+        var zeroGama = BuildSyntheticPng(64, 64, 2, [("gAMA", [0, 0, 0, 0])]);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(zeroGama)).StatusCode);
+
+        var badPhysUnit = BuildSyntheticPng(64, 64, 2, [("pHYs", [0, 0, 1, 0, 0, 0, 1, 0, 2])]);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(badPhysUnit)).StatusCode);
+
+        // 3. Invalid chunk order (sRGB after IDAT) and unknown chunk
+        var srgbAfterIdat = BuildSyntheticPng(64, 64, 2, postIdatChunks: [("sRGB", [0])]);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(srgbAfterIdat)).StatusCode);
+
+        var unknownChunk = BuildSyntheticPng(64, 64, 2, [("tEXt", "Comment\0test"u8.ToArray())]);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(unknownChunk)).StatusCode);
+
+        // 4. Truncated PNG
+        var valid = BuildSyntheticPng(64, 64, 2);
+        var truncated = valid[..(valid.Length - 10)];
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(truncated)).StatusCode);
+
+        // 5. Unsupported image data (non-PNG JPEG header with image/png Content-Type, and unsupported colorType 0)
+        var fakeJpeg = new byte[128];
+        fakeJpeg[0] = 0xFF; fakeJpeg[1] = 0xD8; fakeJpeg[2] = 0xFF;
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(fakeJpeg)).StatusCode);
+
+        var grayscalePng = BuildSyntheticPng(64, 64, colorType: 0);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(grayscalePng)).StatusCode);
+
+        // 6. Dimension and decompression limits
+        var tooSmall = BuildSyntheticPng(32, 64, 2);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(tooSmall)).StatusCode);
+
+        var tooManyPixels = BuildSyntheticPng(2500, 2500, 2, rawRowCountOverride: 1);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(tooManyPixels)).StatusCode);
+
+        var extraDecompressedData = BuildSyntheticPng(64, 64, 2, rawRowCountOverride: 65);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(extraDecompressedData)).StatusCode);
+
+        // 7. Oversize payload (> 5 MB)
+        var oversize = new byte[5 * 1024 * 1024 + 1];
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await Upload(oversize)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Upload_accepts_decodable_jpeg_for_all_slots_and_supports_format_replacement()
+    {
+        using var host = new AuthFlowTests.AuthHost();
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        const string email = "jpeg-valid@example.test";
+        await client.PostAsJsonAsync("/api/v1/auth/register/teacher", new RegisterTeacherRequest(
+            email, "Valid!Pass123", "Jpeg Teacher", "901234567V", null,
+            new DateOnly(1990, 1, 1), "0712345678", "Colombo"));
+        await client.PostAsJsonAsync("/api/v1/auth/verify-contact",
+            new VerifyEmailRequest(email, host.Email.VerificationToken!));
+        var token = await AuthFlowTests.Login(client, email, "Valid!Pass123");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
+
+        var jpeg = BuildSyntheticJpeg(160, 120);
+        var png = BuildSyntheticPng(128, 96, 2);
+
+        async Task<TeacherApplicationResponse> UploadSlot(string slot, byte[] bytes, string mediaType)
+        {
+            using var body = new ByteArrayContent(bytes);
+            body.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
+            var response = await client.PutAsync($"/api/v1/teachers/me/application/images/{slot}", body);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return (await response.Content.ReadFromJsonAsync<TeacherApplicationResponse>())!;
+        }
+
+        // Upload PNG to NIC_Front first, then replace with JPEG
+        var initialPng = await UploadSlot("NIC_Front", png, "image/png");
+        Assert.True(initialPng.NicFrontUploaded);
+
+        var replacedWithJpeg = await UploadSlot("NIC_Front", jpeg, "image/jpeg");
+        Assert.True(replacedWithJpeg.NicFrontUploaded);
+
+        var afterBack = await UploadSlot("NIC_Back", jpeg, "image/jpeg");
+        Assert.True(afterBack.NicBackUploaded);
+
+        var afterFace = await UploadSlot("Face", jpeg, "image/jpeg");
+        Assert.True(afterFace.FacialImageUploaded);
+
+        // Verify stored ContentType and extension
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<URGuruDbContext>();
+        var docs = await db.TeacherIdentityDocuments.AsNoTracking()
+            .Where(d => d.DocumentType.StartsWith("Application_"))
+            .ToListAsync();
+        Assert.Equal(3, docs.Count);
+        Assert.All(docs, d =>
+        {
+            Assert.Equal("image/jpeg", d.ContentType);
+            Assert.EndsWith(".jpg", d.SecureStorageKey, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public async Task Upload_rejects_corrupted_truncated_mismatched_oversized_and_out_of_bounds_jpegs()
+    {
+        using var host = new AuthFlowTests.AuthHost();
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        const string email = "jpeg-negative@example.test";
+        await client.PostAsJsonAsync("/api/v1/auth/register/teacher", new RegisterTeacherRequest(
+            email, "Valid!Pass123", "Jpeg Negative", "901234567V", null,
+            new DateOnly(1990, 1, 1), "0712345678", "Colombo"));
+        await client.PostAsJsonAsync("/api/v1/auth/verify-contact",
+            new VerifyEmailRequest(email, host.Email.VerificationToken!));
+        var token = await AuthFlowTests.Login(client, email, "Valid!Pass123");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
+
+        async Task<HttpResponseMessage> Upload(byte[] bytes, string mediaType = "image/jpeg")
+        {
+            using var body = new ByteArrayContent(bytes);
+            body.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
+            return await client.PutAsync("/api/v1/teachers/me/application/images/Face", body);
+        }
+
+        var validJpeg = BuildSyntheticJpeg(128, 128);
+        var validPng = BuildSyntheticPng(128, 128, 2);
+
+        // 1. Truncated JPEG (missing EOI and tail bytes)
+        var truncated = validJpeg[..(validJpeg.Length - 20)];
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(truncated)).StatusCode);
+
+        // 2. Corrupted JPEG scan data (invalid marker inside entropy-coded scan stream)
+        var corrupted = (byte[])validJpeg.Clone();
+        var sosIndex = corrupted.AsSpan().IndexOf(new byte[] { 0xFF, 0xDA });
+        Assert.True(sosIndex > 0 && sosIndex + 22 < corrupted.Length - 2);
+        corrupted[sosIndex + 16] = 0xFF;
+        corrupted[sosIndex + 17] = 0xCC;
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(corrupted)).StatusCode);
+
+        // 3. Header-only JPEG bytes (not decodable)
+        var headerOnly = new byte[64];
+        headerOnly[0] = 0xFF; headerOnly[1] = 0xD8; headerOnly[2] = 0xFF; headerOnly[3] = 0xE0;
+        headerOnly[^2] = 0xFF; headerOnly[^1] = 0xD9;
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(headerOnly)).StatusCode);
+
+        // 4. MIME/content mismatches
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(validJpeg, "image/png")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(validPng, "image/jpeg")).StatusCode);
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, (await Upload(validJpeg, "image/webp")).StatusCode);
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, (await Upload(validJpeg, "application/pdf")).StatusCode);
+
+        // 5. Dimension and pixel limits
+        var tooSmall = BuildSyntheticJpeg(32, 64);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(tooSmall)).StatusCode);
+
+        var tooManyPixels = BuildSyntheticJpeg(2500, 2500);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(tooManyPixels)).StatusCode);
+
+        // 6. Oversized stream without Content-Length (chunked / non-seekable)
+        using var chunkedStream = new NonSeekableStream(new byte[5 * 1024 * 1024 + 1024]);
+        using var chunkedContent = new StreamContent(chunkedStream);
+        chunkedContent.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+        Assert.Null(chunkedContent.Headers.ContentLength);
+        var chunkedResponse = await client.PutAsync("/api/v1/teachers/me/application/images/Face", chunkedContent);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, chunkedResponse.StatusCode);
+
+        // 7. Valid JPEG without Content-Length (chunked / non-seekable) succeeds
+        using var validStream = new NonSeekableStream(validJpeg);
+        using var validChunked = new StreamContent(validStream);
+        validChunked.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+        Assert.Null(validChunked.Headers.ContentLength);
+        var validChunkedResponse = await client.PutAsync("/api/v1/teachers/me/application/images/Face", validChunked);
+        Assert.Equal(HttpStatusCode.OK, validChunkedResponse.StatusCode);
+    }
+
+    private sealed class NonSeekableStream(byte[] data) : MemoryStream(data)
+    {
+        public override bool CanSeek => false;
+    }
+
+    private static byte[] BuildSyntheticJpeg(int width, int height)
+    {
+        using var bitmap = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque);
+        bitmap.Erase(new SKColor(120, 160, 200));
+        using var image = SKImage.FromBitmap(bitmap);
+        using var data = image.Encode(SKEncodedImageFormat.Jpeg, 90);
+        return data.ToArray();
+    }
+
+    private static byte[] ValidPng() => BuildSyntheticPng(64, 64, 2);
+
+    private static byte[] BuildSyntheticPng(
+        uint width,
+        uint height,
+        byte colorType,
+        (string Type, byte[] Data)[]? ancillaryChunks = null,
+        (string Type, byte[] Data)[]? postIdatChunks = null,
+        int splitIdatChunks = 1,
+        int? rawRowCountOverride = null)
     {
         using var output = new MemoryStream();
         output.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
         var header = new byte[13];
-        BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(0, 4), 64);
-        BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(4, 4), 64);
+        BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(0, 4), width);
+        BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(4, 4), height);
         header[8] = 8;
-        header[9] = 2;
+        header[9] = colorType;
         Chunk("IHDR"u8, header);
+        if (ancillaryChunks is not null)
+        {
+            foreach (var (type, data) in ancillaryChunks)
+                Chunk(System.Text.Encoding.ASCII.GetBytes(type), data);
+        }
+        var channels = colorType == 2 ? 3 : colorType == 6 ? 4 : 1;
+        var rows = rawRowCountOverride ?? (int)height;
         using var compressed = new MemoryStream();
         using (var zlib = new ZLibStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
-            zlib.Write(new byte[64 * (64 * 3 + 1)]);
-        Chunk("IDAT"u8, compressed.ToArray());
+            zlib.Write(new byte[rows * ((int)width * channels + 1)]);
+        var idatBytes = compressed.ToArray();
+        var chunkSize = Math.Max(1, (idatBytes.Length + splitIdatChunks - 1) / splitIdatChunks);
+        for (var i = 0; i < idatBytes.Length; i += chunkSize)
+        {
+            var len = Math.Min(chunkSize, idatBytes.Length - i);
+            Chunk("IDAT"u8, idatBytes.AsSpan(i, len).ToArray());
+        }
+        if (postIdatChunks is not null)
+        {
+            foreach (var (type, data) in postIdatChunks)
+                Chunk(System.Text.Encoding.ASCII.GetBytes(type), data);
+        }
         Chunk("IEND"u8, []);
         return output.ToArray();
 
