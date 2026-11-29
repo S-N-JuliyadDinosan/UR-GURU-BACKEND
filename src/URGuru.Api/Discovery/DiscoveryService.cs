@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Primitives;
 using URGuru.Api.Persistence;
+using URGuru.Api.Demos;
 using URGuru.BuildingBlocks.Core;
 using URGuru.Modules.Classes.Domain;
 using URGuru.Modules.Media.Domain;
@@ -47,9 +48,7 @@ public sealed class DiscoveryService(URGuruDbContext db, IClock clock)
         .Where(b => (b.Status == BatchStatus.Scheduled || b.Status == BatchStatus.Ongoing) &&
             b.StartsOn <= b.EndsOn && b.EndsOn >= today);
 
-    private IQueryable<DemoVideo> EligibleDemos() => db.DemoVideos.AsNoTracking()
-        .Where(d => d.ProcessingStatus == DemoVideoProcessingStatus.Ready &&
-            d.ModerationStatus == DemoVideoModerationStatus.Approved && d.PublishedAtUtc != null);
+    private IQueryable<DemoVideo> EligibleDemos() => db.PublicDemos();
 
     public async Task<IResult> Browse(IQueryCollection query, CancellationToken ct)
     {

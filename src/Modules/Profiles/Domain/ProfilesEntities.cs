@@ -27,6 +27,18 @@ public sealed class TeacherProfile
     public string Headline { get; set; } = string.Empty;
     public string Bio { get; set; } = string.Empty;
     public string NicNumber { get; set; } = string.Empty;
+    public DateOnly? DateOfBirth { get; set; }
+    public string ContactNumber { get; set; } = string.Empty;
+    public string DistrictCity { get; set; } = string.Empty;
+    public string NicCheckStatus { get; set; } = "NotChecked";
+    public bool PossibleNicDuplicate { get; set; }
+    public string ApplicationStage { get; set; } = "Incomplete";
+    public string CurrentOccupation { get; set; } = string.Empty;
+    public int? ExperienceMonths { get; set; }
+    public string TeachingMedium { get; set; } = string.Empty;
+    public DateTimeOffset? ApplicationSubmittedAtUtc { get; set; }
+    public string? InformationRequest { get; set; }
+    public int ApplicationVersion { get; set; }
     public VerificationStatus VerificationStatus { get; set; } = VerificationStatus.Pending;
     public DateTimeOffset? VerifiedAtUtc { get; set; }
     public Guid? VerifiedByAdminId { get; set; }
@@ -35,6 +47,48 @@ public sealed class TeacherProfile
 
     public ICollection<TeacherIdentityDocument> IdentityDocuments { get; set; } = new List<TeacherIdentityDocument>();
     public ICollection<TeacherVerificationReview> VerificationReviews { get; set; } = new List<TeacherVerificationReview>();
+}
+
+public sealed class TeacherApplicationSubject
+{
+    public Guid TeacherProfileId { get; set; }
+    public Guid SubjectId { get; set; }
+}
+
+public sealed class TeacherApplicationReview
+{
+    public Guid Id { get; set; }
+    public Guid TeacherProfileId { get; set; }
+    public Guid ReviewedByAdminId { get; set; }
+    public string Decision { get; set; } = string.Empty;
+    public string Reason { get; set; } = string.Empty;
+    public DateTimeOffset ReviewedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+}
+
+public sealed class TeacherInterview
+{
+    public Guid Id { get; set; }
+    public Guid TeacherProfileId { get; set; }
+    public Guid ScheduledByHrId { get; set; }
+    public DateTimeOffset ScheduledAtUtc { get; set; }
+    public string MeetLink { get; set; } = string.Empty;
+    public string Result { get; set; } = "Scheduled";
+    public string Reason { get; set; } = string.Empty;
+    public Guid? ResultByHrId { get; set; }
+    public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset? ResultAtUtc { get; set; }
+    public string NotificationStatus { get; set; } = "Pending";
+}
+
+public sealed class TeacherFinalReview
+{
+    public Guid Id { get; set; }
+    public Guid TeacherProfileId { get; set; }
+    public Guid ReviewedByAdminId { get; set; }
+    public string Decision { get; set; } = string.Empty;
+    public string Reason { get; set; } = string.Empty;
+    public DateTimeOffset ReviewedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+    public string NotificationStatus { get; set; } = "Pending";
 }
 
 public sealed class TeacherIdentityDocument

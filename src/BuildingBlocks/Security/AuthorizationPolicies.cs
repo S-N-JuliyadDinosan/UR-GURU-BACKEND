@@ -7,4 +7,5 @@ public static class AuthorizationPolicies
     public const string AdminOnly = "AdminOnly";
     public const string ApprovedTeacher = "ApprovedTeacher";
     public const string ActiveUser = "ActiveUser";
+    public const string HrOnly = "HrOnly";
 }

@@ -50,6 +50,10 @@ public class URGuruDbContext : IdentityDbContext<ApplicationUser, ApplicationRol
     public DbSet<TeacherProfile> TeacherProfiles => Set<TeacherProfile>();
     public DbSet<TeacherIdentityDocument> TeacherIdentityDocuments => Set<TeacherIdentityDocument>();
     public DbSet<TeacherVerificationReview> TeacherVerificationReviews => Set<TeacherVerificationReview>();
+    public DbSet<TeacherApplicationSubject> TeacherApplicationSubjects => Set<TeacherApplicationSubject>();
+    public DbSet<TeacherApplicationReview> TeacherApplicationReviews => Set<TeacherApplicationReview>();
+    public DbSet<TeacherInterview> TeacherInterviews => Set<TeacherInterview>();
+    public DbSet<TeacherFinalReview> TeacherFinalReviews => Set<TeacherFinalReview>();
 
     // Catalog entities
     public DbSet<StreamEntity> Streams => Set<StreamEntity>();
@@ -176,6 +180,47 @@ public class URGuruDbContext : IdentityDbContext<ApplicationUser, ApplicationRol
                 .WithMany()
                 .HasForeignKey(r => r.ReviewedByAdminId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<TeacherApplicationSubject>(b =>
+        {
+            b.ToTable("TeacherApplicationSubjects", "profiles");
+            b.HasKey(x => new { x.TeacherProfileId, x.SubjectId });
+            b.HasOne<TeacherProfile>().WithMany().HasForeignKey(x => x.TeacherProfileId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Subject>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<TeacherApplicationReview>(b =>
+        {
+            b.ToTable("TeacherApplicationReviews", "profiles");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Decision).HasMaxLength(30);
+            b.Property(x => x.Reason).HasMaxLength(1000);
+            b.HasIndex(x => new { x.TeacherProfileId, x.ReviewedAtUtc });
+            b.HasOne<TeacherProfile>().WithMany().HasForeignKey(x => x.TeacherProfileId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.ReviewedByAdminId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<TeacherInterview>(b =>
+        {
+            b.ToTable("TeacherInterviews", "profiles");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.MeetLink).HasMaxLength(500);
+            b.Property(x => x.Result).HasMaxLength(40);
+            b.Property(x => x.Reason).HasMaxLength(1000);
+            b.Property(x => x.NotificationStatus).HasMaxLength(20);
+            b.HasIndex(x => new { x.TeacherProfileId, x.CreatedAtUtc });
+            b.HasOne<TeacherProfile>().WithMany().HasForeignKey(x => x.TeacherProfileId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.ScheduledByHrId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.ResultByHrId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<TeacherFinalReview>(b =>
+        {
+            b.ToTable("TeacherFinalReviews", "profiles");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Decision).HasMaxLength(40);
+            b.Property(x => x.Reason).HasMaxLength(1000);
+            b.Property(x => x.NotificationStatus).HasMaxLength(20);
+            b.HasIndex(x => new { x.TeacherProfileId, x.ReviewedAtUtc });
+            b.HasOne<TeacherProfile>().WithMany().HasForeignKey(x => x.TeacherProfileId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.ReviewedByAdminId).OnDelete(DeleteBehavior.Restrict);
         });
 
         builder.Entity<StudentSubject>(b =>
@@ -497,11 +542,13 @@ public class URGuruDbContext : IdentityDbContext<ApplicationUser, ApplicationRol
         var roleStudentId = new Guid("11111111-1111-1111-1111-111111111111");
         var roleTeacherId = new Guid("22222222-2222-2222-2222-222222222222");
         var roleAdminId = new Guid("33333333-3333-3333-3333-333333333333");
+        var roleHrId = new Guid("99999999-9999-9999-9999-999999999999");
 
         builder.Entity<ApplicationRole>().HasData(
             new ApplicationRole { Id = roleStudentId, Name = URGuru.Modules.Identity.Domain.UserRoles.Student, NormalizedName = "STUDENT", ConcurrencyStamp = "4ecc58c2-3ab8-448a-80e4-fa63a600d51a", Description = "Student account" },
             new ApplicationRole { Id = roleTeacherId, Name = URGuru.Modules.Identity.Domain.UserRoles.Teacher, NormalizedName = "TEACHER", ConcurrencyStamp = "209da09a-1302-402e-b652-9d59adf0c214", Description = "Teacher account" },
-            new ApplicationRole { Id = roleAdminId, Name = URGuru.Modules.Identity.Domain.UserRoles.Admin, NormalizedName = "ADMIN", ConcurrencyStamp = "48a21aa6-f49f-4139-8e53-1a3d5a949754", Description = "Platform Administrator" }
+            new ApplicationRole { Id = roleAdminId, Name = URGuru.Modules.Identity.Domain.UserRoles.Admin, NormalizedName = "ADMIN", ConcurrencyStamp = "48a21aa6-f49f-4139-8e53-1a3d5a949754", Description = "Platform Administrator" },
+            new ApplicationRole { Id = roleHrId, Name = URGuru.Modules.Identity.Domain.UserRoles.Hr, NormalizedName = "HR", ConcurrencyStamp = "f02f2e3f-4367-4166-8824-7000b786859e", Description = "Teacher interview staff" }
         );
 
         // Curriculum Streams

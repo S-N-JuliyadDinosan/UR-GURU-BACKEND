@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using URGuru.Api.Persistence;
+using URGuru.Api.Demos;
 using URGuru.BuildingBlocks.Core;
 using URGuru.Modules.AuditReporting.Domain;
 using URGuru.Modules.Classes.Domain;
@@ -1723,10 +1724,7 @@ public sealed class ClassService(
                     x.TeacherProfile.Bio
                 ),
                 SubjectIds = x.ClassOffering.ClassSubjects.Select(cs => cs.SubjectId).ToList(),
-                HasDemoVideo = db.DemoVideos.Any(v => v.ClassOfferingId == x.ClassOffering.Id
-                                                   && v.ModerationStatus == DemoVideoModerationStatus.Approved
-                                                   && v.ProcessingStatus == DemoVideoProcessingStatus.Ready
-                                                   && v.PublishedAtUtc != null)
+                HasDemoVideo = db.PublicDemos().Any(v => v.ClassOfferingId == x.ClassOffering.Id)
             })
             .ToListAsync(ct);
 
@@ -1816,12 +1814,8 @@ public sealed class ClassService(
             .ToList();
 
         // 4. Load only approved, ready, published demo videos without exposing private keys or storage URLs
-        var demoVideos = await db.DemoVideos
-            .AsNoTracking()
-            .Where(v => v.ClassOfferingId == classId
-                     && v.ModerationStatus == DemoVideoModerationStatus.Approved
-                     && v.ProcessingStatus == DemoVideoProcessingStatus.Ready
-                     && v.PublishedAtUtc != null)
+        var demoVideos = await db.PublicDemos()
+            .Where(v => v.ClassOfferingId == classId)
             .OrderBy(v => v.CreatedAtUtc)
             .Select(v => new PublicDemoVideoDto(
                 v.Id,

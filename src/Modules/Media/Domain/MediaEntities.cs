@@ -35,4 +35,8 @@ public sealed class DemoVideo
     public string? RejectionReason { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? PublishedAtUtc { get; set; }
+    public bool RightsDeclared { get; set; }
+    public string? RightsEvidence { get; set; }
+    public DateTimeOffset? UploadExpiresAtUtc { get; set; }
+    public DateTimeOffset? UploadedAtUtc { get; set; }
 }

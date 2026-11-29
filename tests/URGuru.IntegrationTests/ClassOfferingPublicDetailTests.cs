@@ -148,8 +148,7 @@ public sealed class ClassOfferingPublicDetailTests
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<URGuruDbContext>();
 
-        var demo = new DemoVideo
-        {
+        var demo = new DemoVideo { RightsDeclared = true,
             Id = Guid.NewGuid(),
             ClassOfferingId = classOfferingId,
             TeacherProfileId = teacherProfileId,
@@ -364,8 +363,7 @@ public sealed class ClassOfferingPublicDetailTests
         using (var scope = host.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<URGuruDbContext>();
-            var unpub = new DemoVideo
-            {
+            var unpub = new DemoVideo { RightsDeclared = true,
                 Id = Guid.NewGuid(),
                 ClassOfferingId = offering.Id,
                 TeacherProfileId = tId,

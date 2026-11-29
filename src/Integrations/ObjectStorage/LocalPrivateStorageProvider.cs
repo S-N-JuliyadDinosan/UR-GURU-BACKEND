@@ -45,19 +45,27 @@ public sealed class LocalPrivateStorageProvider : IPrivateStorageProvider
             Directory.CreateDirectory(directory);
         }
 
-        // FileMode.CreateNew guarantees we never overwrite an existing object
-        await using var fileStream = new FileStream(
-            fullPath,
-            FileMode.CreateNew,
-            FileAccess.Write,
-            FileShare.None,
-            bufferSize: 81920,
-            useAsync: true);
-
-        await stream.CopyToAsync(fileStream, cancellationToken);
-        await fileStream.FlushAsync(cancellationToken);
-
-        return fileStream.Length;
+        if (File.Exists(fullPath)) throw new StorageObjectAlreadyExistsException();
+        var stagingPath = fullPath + ".upload-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            long length;
+            await using (var fileStream = new FileStream(stagingPath, FileMode.CreateNew,
+                FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            {
+                await stream.CopyToAsync(fileStream, cancellationToken);
+                await fileStream.FlushAsync(cancellationToken);
+                length = fileStream.Length;
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            try { File.Move(stagingPath, fullPath, overwrite: false); }
+            catch (IOException) when (File.Exists(fullPath)) { throw new StorageObjectAlreadyExistsException(); }
+            return length;
+        }
+        finally
+        {
+            if (File.Exists(stagingPath)) File.Delete(stagingPath);
+        }
     }
 
     public Task DeleteAsync(string storageKey, CancellationToken cancellationToken)

@@ -74,10 +74,10 @@ public sealed class DiscoveryTests
         db.PricingPolicies.Add(new PricingPolicy { Id = Guid.NewGuid(), CreatedByAdminId = Guid.NewGuid(),
             HourlyRate = 1500m, EffectiveFromUtc = DateTimeOffset.UtcNow.AddDays(-1) });
         db.DemoVideos.AddRange(
-            new DemoVideo { Id = Guid.NewGuid(), TeacherProfileId = teacherIds[0], ClassOfferingId = classIds[0],
+            new DemoVideo { RightsDeclared = true, Id = Guid.NewGuid(), TeacherProfileId = teacherIds[0], ClassOfferingId = classIds[0],
                 SecureStorageKey = "private-media", ProcessingStatus = DemoVideoProcessingStatus.Ready,
                 ModerationStatus = DemoVideoModerationStatus.Approved, PublishedAtUtc = DateTimeOffset.UtcNow },
-            new DemoVideo { Id = Guid.NewGuid(), TeacherProfileId = teacherIds[1], ClassOfferingId = classIds[1],
+            new DemoVideo { RightsDeclared = true, Id = Guid.NewGuid(), TeacherProfileId = teacherIds[1], ClassOfferingId = classIds[1],
                 SecureStorageKey = "private-failed", ProcessingStatus = DemoVideoProcessingStatus.Failed,
                 ModerationStatus = DemoVideoModerationStatus.Approved, PublishedAtUtc = DateTimeOffset.UtcNow });
         await db.SaveChangesAsync();

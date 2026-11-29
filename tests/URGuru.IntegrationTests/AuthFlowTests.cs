@@ -338,8 +338,10 @@ public sealed class AuthFlowTests
     {
         using var host = new AuthHost();
         using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/v1/auth/register/teacher",
-            new RegisterTeacherRequest("teacher@example.test", "Valid!Pass123", "Teacher", "not-a-nic", null))).StatusCode);
+        var invalidNic = await client.PostAsJsonAsync("/api/v1/auth/register/teacher",
+            new RegisterTeacherRequest("teacher@example.test", "Valid!Pass123", "Teacher", "not-a-nic", null));
+        Assert.Equal(HttpStatusCode.Accepted, invalidNic.StatusCode);
+        Assert.Equal("Invalid NIC number", (await invalidNic.Content.ReadFromJsonAsync<TeacherRegistrationResponse>())!.Warning);
         Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsJsonAsync("/api/v1/auth/register/teacher",
             new RegisterTeacherRequest("teacher@example.test", "Valid!Pass123", "Teacher", "901234567V", null))).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/v1/auth/login",
@@ -520,7 +522,8 @@ public sealed class AuthFlowTests
         return (await response.Content.ReadFromJsonAsync<TokenResponse>())!;
     }
 
-    internal sealed class AuthHost(string? sqlConnection = null) : WebApplicationFactory<Program>
+    internal sealed class AuthHost(string? sqlConnection = null,
+        Action<IServiceCollection>? customizeServices = null) : WebApplicationFactory<Program>
     {
         public TestEmailSender Email { get; } = new();
         public TestTimeProvider Clock { get; } = new();
@@ -553,6 +556,7 @@ public sealed class AuthFlowTests
                 services.AddSingleton<IEmailNotificationSender>(Email);
                 services.RemoveAll<TimeProvider>();
                 services.AddSingleton<TimeProvider>(Clock);
+                customizeServices?.Invoke(services);
             });
         }
     }
@@ -571,6 +575,10 @@ public sealed class AuthFlowTests
         public Exception? Failure { get; set; }
         public string? VerificationToken { get; private set; }
         public string? ResetToken { get; private set; }
+        public (string Email, DateTimeOffset ScheduledAtUtc, string MeetLink)? InterviewNotification { get; private set; }
+        public bool FailInterviewDelivery { get; set; }
+        public (string Email, string Decision, string Reason)? FinalDecisionNotification { get; private set; }
+        public bool FailFinalDecisionDelivery { get; set; }
         public Task SendVerificationAsync(string email, string token, CancellationToken cancellationToken)
         {
             if (Failure is not null) throw Failure;
@@ -581,6 +589,20 @@ public sealed class AuthFlowTests
         public Task SendPasswordResetAsync(string email, string token, CancellationToken cancellationToken)
         {
             ResetToken = token;
+            return Task.CompletedTask;
+        }
+        public Task SendTeacherInterviewAsync(string email, DateTimeOffset scheduledAtUtc,
+            string meetLink, CancellationToken cancellationToken)
+        {
+            if (FailInterviewDelivery) throw new System.Net.Mail.SmtpException("Interview delivery failed");
+            InterviewNotification = (email, scheduledAtUtc, meetLink);
+            return Task.CompletedTask;
+        }
+        public Task SendTeacherFinalDecisionAsync(string email, string decision, string reason,
+            CancellationToken cancellationToken)
+        {
+            if (FailFinalDecisionDelivery) throw new System.Net.Mail.SmtpException("Decision delivery failed");
+            FinalDecisionNotification = (email, decision, reason);
             return Task.CompletedTask;
         }
     }

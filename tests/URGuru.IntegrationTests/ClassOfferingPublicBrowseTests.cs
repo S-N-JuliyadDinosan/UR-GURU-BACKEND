@@ -175,8 +175,7 @@ public sealed class ClassOfferingPublicBrowseTests
         using (var scope = host.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<URGuruDbContext>();
-            db.DemoVideos.Add(new DemoVideo
-            {
+            db.DemoVideos.Add(new DemoVideo { RightsDeclared = true,
                 Id = Guid.NewGuid(),
                 TeacherProfileId = tId,
                 ClassOfferingId = classOffering.Id,

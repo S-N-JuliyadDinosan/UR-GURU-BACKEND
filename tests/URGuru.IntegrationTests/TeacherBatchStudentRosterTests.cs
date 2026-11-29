@@ -268,7 +268,7 @@ public class TeacherBatchStudentRosterTests
     }
 
     [Fact]
-    public async Task Missing_teacher_profile_returns_404()
+    public async Task Missing_teacher_profile_cannot_access_student_roster()
     {
         using var host = new AuthFlowTests.AuthHost();
         using var client = CreateClient(host);
@@ -294,7 +294,7 @@ public class TeacherBatchStudentRosterTests
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
 
         var response = await client.GetAsync($"/api/v1/teacher/batches/{Guid.NewGuid()}/students");
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [Fact]

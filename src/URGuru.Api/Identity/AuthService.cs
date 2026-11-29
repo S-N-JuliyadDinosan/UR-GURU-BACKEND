@@ -49,21 +49,34 @@ public sealed class AuthService(
     {
         if (!ValidAccount(request.Email, request.Password, request.FullName) ||
             string.IsNullOrWhiteSpace(request.NicNumber) ||
-            !System.Text.RegularExpressions.Regex.IsMatch(request.NicNumber.Trim(), @"\A(?:[0-9]{9}[vVxX]|[0-9]{12})\z") ||
-            request.Headline?.Length > 200)
+            request.NicNumber.Trim().Length > 20 || request.Headline?.Length > 200 ||
+            request.DateOfBirth == default || request.DateOfBirth > DateOnly.FromDateTime(DateTime.UtcNow) ||
+            string.IsNullOrWhiteSpace(request.ContactNumber) || request.ContactNumber.Length > 30 ||
+            !System.Text.RegularExpressions.Regex.IsMatch(request.ContactNumber.Trim(), @"\A\+?[0-9 ()-]{7,25}\z") ||
+            string.IsNullOrWhiteSpace(request.DistrictCity) || request.DistrictCity.Trim().Length > 100)
             return Results.BadRequest(new { error = "Invalid registration details." });
         if (!email.IsAvailable) return EmailUnavailable();
+
+        var nicStatus = NicCheck.Evaluate(request.NicNumber, request.DateOfBirth);
+        var possibleDuplicate = (await db.TeacherProfiles.AsNoTracking()
+            .Select(p => p.NicNumber).ToListAsync(ct))
+            .Any(n => NicCheck.PossibleEquivalent(n, request.NicNumber));
 
         return await Register(request.Email, request.Password, request.FullName, UserRoles.Teacher,
             user => db.TeacherProfiles.Add(new TeacherProfile
             {
                 Id = Guid.NewGuid(), UserId = user.Id, NicNumber = request.NicNumber.Trim(),
-                Headline = request.Headline?.Trim() ?? "", VerificationStatus = VerificationStatus.Pending
-            }), ct);
+                Headline = request.Headline?.Trim() ?? "", VerificationStatus = VerificationStatus.Pending,
+                DateOfBirth = request.DateOfBirth, ContactNumber = request.ContactNumber.Trim(),
+                DistrictCity = request.DistrictCity.Trim(), NicCheckStatus = nicStatus,
+                PossibleNicDuplicate = possibleDuplicate
+            }), ct, new TeacherRegistrationResponse(nicStatus,
+                nicStatus == "Matched" ? null : "Invalid NIC number"));
     }
 
     private async Task<IResult> Register(string address, string password, string fullName,
-        string role, Action<ApplicationUser> addProfile, CancellationToken ct)
+        string role, Action<ApplicationUser> addProfile, CancellationToken ct,
+        TeacherRegistrationResponse? teacherResponse = null)
     {
         var normalized = address.Trim();
         var user = new ApplicationUser
@@ -101,7 +114,7 @@ public sealed class AuthService(
         var code = await IssueVerificationOtpAsync(user.Id, ct);
         if (code is not null && !await Deliver(() => email.SendVerificationAsync(normalized, code, ct), ct))
             return EmailUnavailable();
-        return Accepted();
+        return teacherResponse is null ? Accepted() : Results.Accepted(value: teacherResponse);
     }
 
     public async Task<IResult> Login(LoginRequest request, CancellationToken ct)

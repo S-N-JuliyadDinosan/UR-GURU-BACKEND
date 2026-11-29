@@ -14,6 +14,7 @@ using URGuru.Api.Profiles;
 using URGuru.Api.Curriculum;
 using URGuru.Api.Classes;
 using URGuru.Api.Discovery;
+using URGuru.Api.Demos;
 using URGuru.Integrations.Abstractions;
 using URGuru.Integrations.ObjectStorage;
 using URGuru.Modules.Profiles.Domain;
@@ -124,7 +125,15 @@ builder.Services.AddScoped<CurriculumService>();
 builder.Services.AddScoped<TeacherProfileService>();
 builder.Services.AddScoped<DiscoveryService>();
 builder.Services.AddScoped<TeacherIdentityDocumentService>();
+builder.Services.AddScoped<TeacherApplicationService>();
+builder.Services.AddScoped<TeacherPrecheckService>();
+builder.Services.AddScoped<TeacherInterviewService>();
+builder.Services.AddScoped<TeacherFinalReviewService>();
 builder.Services.AddScoped<ClassService>();
+builder.Services.AddOptions<DemoOptions>().BindConfiguration(DemoOptions.SectionName)
+    .Validate(o => o.MaxFileSizeBytes is >= 1024 and <= 1073741824 &&
+        o.UploadExpiryMinutes is >= 1 and <= 120 && o.PlaybackExpirySeconds is >= 1 and <= 300 &&
+        o.AllowedContentTypes.Length > 0, "Invalid demo video settings.").ValidateOnStart();
 
 var storageSection = builder.Configuration.GetSection(PrivateStorageOptions.SectionName);
 builder.Services.Configure<PrivateStorageOptions>(storageSection);
@@ -323,6 +332,9 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy(AuthorizationPolicies.AdminOnly, policy =>
         policy.RequireRole(UserRoles.Admin));
 
+    options.AddPolicy(AuthorizationPolicies.HrOnly, policy =>
+        policy.RequireRole(UserRoles.Hr));
+
     options.AddPolicy(AuthorizationPolicies.ApprovedTeacher, policy =>
         policy.RequireRole(UserRoles.Teacher).RequireClaim(AuthTokenIssuer.TeacherVerifiedClaim, "true"));
 
@@ -371,6 +383,7 @@ app.MapCurriculumEndpoints();
 app.MapTeacherProfileEndpoints();
 app.MapClassEndpoints();
 app.MapDiscoveryEndpoints();
+app.MapDemoEndpoints();
 
 if (app.Environment.IsDevelopment())
 {

@@ -24,4 +24,8 @@ public interface IEmailNotificationSender
     bool IsAvailable { get; }
     Task SendVerificationAsync(string email, string token, CancellationToken cancellationToken);
     Task SendPasswordResetAsync(string email, string token, CancellationToken cancellationToken);
+    Task SendTeacherInterviewAsync(string email, DateTimeOffset scheduledAtUtc, string meetLink,
+        CancellationToken cancellationToken);
+    Task SendTeacherFinalDecisionAsync(string email, string decision, string reason,
+        CancellationToken cancellationToken);
 }
