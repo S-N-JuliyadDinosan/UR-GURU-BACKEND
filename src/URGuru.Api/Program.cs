@@ -132,6 +132,13 @@ builder.Services.AddScoped<TeacherInterviewService>();
 builder.Services.AddScoped<TeacherFinalReviewService>();
 builder.Services.AddScoped<ClassService>();
 builder.Services.AddScoped<CommunityService>();
+builder.Services.AddScoped<CommunityLiveUpdates>();
+builder.Services.AddSignalR(options =>
+{
+    options.MaximumReceiveMessageSize = 4096;
+    options.MaximumParallelInvocationsPerClient = 1;
+    options.EnableDetailedErrors = false;
+});
 builder.Services.AddOptions<DemoOptions>().BindConfiguration(DemoOptions.SectionName)
     .Validate(o => o.MaxFileSizeBytes is >= 1024 and <= 1073741824 &&
         o.UploadExpiryMinutes is >= 1 and <= 120 && o.PlaybackExpirySeconds is >= 1 and <= 300 &&
@@ -281,6 +288,15 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         // Ensures suspended users or revoked/unapproved tokens cannot access APIs using an old unexpired JWT.
         options.Events = new JwtBearerEvents
         {
+            OnMessageReceived = context =>
+            {
+                // Browser WebSocket/SSE transports cannot set the Authorization header.
+                // Accept query tokens only for the forum hub, never for REST endpoints.
+                if (context.Request.Path.StartsWithSegments(CommunityHub.Route) &&
+                    context.Request.Query.TryGetValue("access_token", out var token))
+                    context.Token = token;
+                return Task.CompletedTask;
+            },
             OnTokenValidated = async context =>
             {
                 var userManager = context.HttpContext.RequestServices.GetRequiredService<UserManager<ApplicationUser>>();
@@ -401,6 +417,8 @@ app.MapClassEndpoints();
 app.MapDiscoveryEndpoints();
 app.MapDemoEndpoints();
 app.MapCommunityEndpoints();
+app.MapHub<CommunityHub>(CommunityHub.Route, options =>
+    options.CloseOnAuthenticationExpiration = true);
 
 if (app.Environment.IsDevelopment())
 {

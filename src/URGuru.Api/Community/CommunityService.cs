@@ -19,7 +19,8 @@ namespace URGuru.Api.Community;
 
 public sealed class CommunityService(
     URGuruDbContext db,
-    ILogger<CommunityService> logger)
+    ILogger<CommunityService> logger,
+    CommunityLiveUpdates liveUpdates)
 {
     private const int MaxReplyDepth = 2;
     private const int MaxRepliesPerComment = 50;
@@ -177,6 +178,7 @@ public sealed class CommunityService(
 
         db.ForumPosts.Add(post);
         await db.SaveChangesAsync(ct);
+        await liveUpdates.PublishAsync(new(post.SubjectId, post.Id, null, "PostCreated"));
 
         logger.LogInformation("Forum post {PostId} created by user {UserId} in subject {SubjectId}", post.Id, userId, request.SubjectId);
 
@@ -452,6 +454,7 @@ public sealed class CommunityService(
 
         db.ForumComments.Add(comment);
         await db.SaveChangesAsync(ct);
+        await liveUpdates.PublishAsync(new(post.SubjectId, postId, comment.Id, "CommentCreated"));
 
         logger.LogInformation("Forum comment {CommentId} created on post {PostId} by user {UserId}", comment.Id, postId, userId);
 
@@ -696,9 +699,16 @@ public sealed class CommunityService(
             IpAddress = httpContext?.Connection.RemoteIpAddress?.ToString()
         });
 
+        var changedPostId = isPost ? contentId : await db.ForumComments.AsNoTracking()
+            .Where(comment => comment.Id == contentId).Select(comment => comment.ForumPostId).SingleAsync(ct);
+        var changedSubjectId = await db.ForumPosts.AsNoTracking()
+            .Where(post => post.Id == changedPostId).Select(post => post.SubjectId).SingleAsync(ct);
+
         await db.SaveChangesAsync(ct);
 
         logger.LogInformation("Content {ContentId} moderated to {Status} by admin {AdminId}", contentId, request.Status, adminId);
+        await liveUpdates.PublishAsync(new(changedSubjectId, changedPostId,
+            isPost ? null : contentId, "ContentModerated"));
 
         return Results.Ok(new ModerateContentResponse(
             ContentId: contentId,
