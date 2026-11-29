@@ -1634,8 +1634,17 @@ namespace URGuru.Api.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("ClosedReason")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<int?>("DurationSeconds")
                         .HasColumnType("int");
+
+                    b.Property<bool>("IsReconciled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<DateTimeOffset>("JoinedAtUtc")
                         .HasColumnType("datetimeoffset");
@@ -1646,6 +1655,14 @@ namespace URGuru.Api.Persistence.Migrations
                     b.Property<Guid>("LiveSessionId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("ProviderJoinEventId")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("ProviderLeaveEventId")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
                     b.Property<string>("ProviderParticipantId")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
@@ -1654,6 +1671,8 @@ namespace URGuru.Api.Persistence.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ProviderJoinEventId");
 
                     b.HasIndex("StudentId");
 
@@ -1706,6 +1725,11 @@ namespace URGuru.Api.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<DateTimeOffset>("ScheduledEndAtUtc")
                         .HasColumnType("datetimeoffset");
 
@@ -1727,11 +1751,150 @@ namespace URGuru.Api.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ProviderSessionId");
+                    b.HasIndex("ProviderSessionId")
+                        .IsUnique()
+                        .HasFilter("[ProviderSessionId] IS NOT NULL");
 
                     b.HasIndex("BatchId", "Status", "ScheduledStartAtUtc");
 
                     b.ToTable("LiveSessions", "live");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.LiveSessions.Domain.LiveSessionChangeLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ChangeType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("LiveSessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("NewEndAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("NewStartAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("PreviousEndAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("PreviousStartAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LiveSessionId", "CreatedAtUtc");
+
+                    b.ToTable("LiveSessionChangeLogs", "live");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.LiveSessions.Domain.LiveSessionParticipantState", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("CanScreenShare")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("LiveSessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("RemovedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("RemovedReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("LiveSessionId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("LiveSessionParticipantStates", "live");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.LiveSessions.Domain.LiveWebhookEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("EventCreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid?>("LiveSessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("ParticipantIdentity")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("ProviderEventId")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<DateTimeOffset>("ReceivedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("RoomName")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProviderEventId")
+                        .IsUnique();
+
+                    b.HasIndex("ReceivedAtUtc");
+
+                    b.ToTable("LiveWebhookEvents", "live");
                 });
 
             modelBuilder.Entity("URGuru.Modules.Media.Domain.DemoVideo", b =>
@@ -3094,6 +3257,34 @@ namespace URGuru.Api.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("URGuru.Modules.LiveSessions.Domain.LiveSessionChangeLog", b =>
+                {
+                    b.HasOne("URGuru.Modules.LiveSessions.Domain.LiveSession", "LiveSession")
+                        .WithMany("ChangeLogs")
+                        .HasForeignKey("LiveSessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("LiveSession");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.LiveSessions.Domain.LiveSessionParticipantState", b =>
+                {
+                    b.HasOne("URGuru.Modules.LiveSessions.Domain.LiveSession", "LiveSession")
+                        .WithMany("ParticipantStates")
+                        .HasForeignKey("LiveSessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("URGuru.Modules.Identity.Domain.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("LiveSession");
+                });
+
             modelBuilder.Entity("URGuru.Modules.Media.Domain.DemoVideo", b =>
                 {
                     b.HasOne("URGuru.Modules.Classes.Domain.ClassOffering", null)
@@ -3399,6 +3590,10 @@ namespace URGuru.Api.Persistence.Migrations
             modelBuilder.Entity("URGuru.Modules.LiveSessions.Domain.LiveSession", b =>
                 {
                     b.Navigation("Attendances");
+
+                    b.Navigation("ChangeLogs");
+
+                    b.Navigation("ParticipantStates");
                 });
 
             modelBuilder.Entity("URGuru.Modules.Profiles.Domain.TeacherProfile", b =>

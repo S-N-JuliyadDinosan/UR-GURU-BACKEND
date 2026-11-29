@@ -15,7 +15,9 @@ using URGuru.Api.Curriculum;
 using URGuru.Api.Classes;
 using URGuru.Api.Discovery;
 using URGuru.Api.Demos;
+using URGuru.Api.LiveSessions;
 using URGuru.Integrations.Abstractions;
+using URGuru.Integrations.LiveClasses;
 using URGuru.Integrations.ObjectStorage;
 using URGuru.Modules.Profiles.Domain;
 using URGuru.BuildingBlocks.Core;
@@ -130,6 +132,26 @@ builder.Services.AddScoped<TeacherPrecheckService>();
 builder.Services.AddScoped<TeacherInterviewService>();
 builder.Services.AddScoped<TeacherFinalReviewService>();
 builder.Services.AddScoped<ClassService>();
+builder.Services.AddScoped<LiveSessionService>();
+builder.Services.AddOptions<LiveKitOptions>()
+    .BindConfiguration(LiveKitOptions.SectionName)
+    .Validate(o =>
+        o.TokenTtlMinutes is >= 1 and <= 120 &&
+        o.WebhookClockSkewSeconds is >= 0 and <= 300 &&
+        o.MaxWebhookBodyBytes is >= 1024 and <= 2097152 &&
+        o.JoinBeforeStartMinutes is >= 0 and <= 120 &&
+        o.JoinAfterEndMinutes is >= 0 and <= 120 &&
+        o.RequestTimeoutSeconds is >= 1 and <= 60,
+        "Invalid LiveKit timing or payload limit configuration.")
+    .Validate(o => builder.Environment.IsDevelopment() ||
+        (!string.IsNullOrWhiteSpace(o.Url) &&
+         Uri.TryCreate(o.Url, UriKind.Absolute, out _) &&
+         !string.IsNullOrWhiteSpace(o.ApiKey) &&
+         !string.IsNullOrWhiteSpace(o.ApiSecret) &&
+         o.ApiSecret.Length >= 16),
+        "LiveKit:Url, LiveKit:ApiKey, and LiveKit:ApiSecret must be configured outside Development.")
+    .ValidateOnStart();
+builder.Services.AddHttpClient<ILiveVideoProvider, LiveKitProvider>();
 builder.Services.AddOptions<DemoOptions>().BindConfiguration(DemoOptions.SectionName)
     .Validate(o => o.MaxFileSizeBytes is >= 1024 and <= 1073741824 &&
         o.UploadExpiryMinutes is >= 1 and <= 120 && o.PlaybackExpirySeconds is >= 1 and <= 300 &&
@@ -384,6 +406,7 @@ app.MapTeacherProfileEndpoints();
 app.MapClassEndpoints();
 app.MapDiscoveryEndpoints();
 app.MapDemoEndpoints();
+app.MapLiveSessionEndpoints();
 
 if (app.Environment.IsDevelopment())
 {

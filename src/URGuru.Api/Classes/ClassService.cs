@@ -3250,6 +3250,18 @@ public sealed class ClassService(
                 fs.CancelledAtUtc = nowUtc;
                 fs.CancellationReason = $"Batch rescheduled: {reason}";
                 fs.UpdatedAtUtc = nowUtc;
+
+                db.LiveSessionChangeLogs.Add(new LiveSessionChangeLog
+                {
+                    Id = Guid.NewGuid(),
+                    LiveSessionId = fs.Id,
+                    ActorUserId = userId,
+                    ChangeType = "BatchRescheduledCancelled",
+                    Reason = reason,
+                    PreviousStartAtUtc = fs.ScheduledStartAtUtc,
+                    PreviousEndAtUtc = fs.ScheduledEndAtUtc,
+                    CreatedAtUtc = nowUtc
+                });
             }
             int affectedFutureSessionsCount = futureSessions.Count;
 
