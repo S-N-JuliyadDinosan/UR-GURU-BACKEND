@@ -90,5 +90,13 @@ public sealed class CommunityEntityConfigurations :
         builder.HasIndex(r => new { r.ForumPostId, r.Status });
         builder.HasIndex(r => new { r.ForumCommentId, r.Status });
         builder.HasIndex(r => r.ReportedByUserId);
+
+        builder.HasIndex(r => new { r.ReportedByUserId, r.ForumPostId })
+            .IsUnique()
+            .HasFilter("[ForumPostId] IS NOT NULL");
+
+        builder.HasIndex(r => new { r.ReportedByUserId, r.ForumCommentId })
+            .IsUnique()
+            .HasFilter("[ForumCommentId] IS NOT NULL");
     }
 }

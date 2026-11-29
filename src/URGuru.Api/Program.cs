@@ -15,6 +15,7 @@ using URGuru.Api.Curriculum;
 using URGuru.Api.Classes;
 using URGuru.Api.Discovery;
 using URGuru.Api.Demos;
+using URGuru.Api.Community;
 using URGuru.Integrations.Abstractions;
 using URGuru.Integrations.ObjectStorage;
 using URGuru.Modules.Profiles.Domain;
@@ -130,6 +131,7 @@ builder.Services.AddScoped<TeacherPrecheckService>();
 builder.Services.AddScoped<TeacherInterviewService>();
 builder.Services.AddScoped<TeacherFinalReviewService>();
 builder.Services.AddScoped<ClassService>();
+builder.Services.AddScoped<CommunityService>();
 builder.Services.AddOptions<DemoOptions>().BindConfiguration(DemoOptions.SectionName)
     .Validate(o => o.MaxFileSizeBytes is >= 1024 and <= 1073741824 &&
         o.UploadExpiryMinutes is >= 1 and <= 120 && o.PlaybackExpirySeconds is >= 1 and <= 300 &&
@@ -194,6 +196,17 @@ builder.Services.AddRateLimiter(options =>
         {
             PermitLimit = 120, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
         }));
+    options.AddPolicy(CommunityEndpoints.PostCreateRateLimitPolicy, context =>
+    {
+        var partitionKey = context.User.FindFirstValue("sub")
+            ?? context.User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? context.Connection.RemoteIpAddress?.ToString()
+            ?? "anonymous";
+        return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 2, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
+        });
+    });
 });
 
 // JWT Bearer Authentication & Token Validation
@@ -340,6 +353,9 @@ builder.Services.AddAuthorization(options =>
 
     options.AddPolicy(AuthorizationPolicies.ActiveUser, policy =>
         policy.RequireAuthenticatedUser().RequireClaim(AuthTokenIssuer.ActiveClaim, "true"));
+
+    options.AddPolicy(CommunityEndpoints.StudentOrTeacherPolicy, policy =>
+        policy.RequireRole(UserRoles.Student, UserRoles.Teacher));
 });
 
 var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
@@ -384,6 +400,7 @@ app.MapTeacherProfileEndpoints();
 app.MapClassEndpoints();
 app.MapDiscoveryEndpoints();
 app.MapDemoEndpoints();
+app.MapCommunityEndpoints();
 
 if (app.Environment.IsDevelopment())
 {
