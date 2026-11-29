@@ -15,6 +15,8 @@ using URGuru.Api.Curriculum;
 using URGuru.Api.Classes;
 using URGuru.Api.Discovery;
 using URGuru.Api.Demos;
+using URGuru.Api.Community;
+using URGuru.Api.Notifications;
 using URGuru.Api.LiveSessions;
 using URGuru.Integrations.Abstractions;
 using URGuru.Integrations.LiveClasses;
@@ -132,6 +134,15 @@ builder.Services.AddScoped<TeacherPrecheckService>();
 builder.Services.AddScoped<TeacherInterviewService>();
 builder.Services.AddScoped<TeacherFinalReviewService>();
 builder.Services.AddScoped<ClassService>();
+builder.Services.AddScoped<CommunityService>();
+builder.Services.AddScoped<CommunityLiveUpdates>();
+builder.Services.AddScoped<NotificationService>();
+builder.Services.AddSignalR(options =>
+{
+    options.MaximumReceiveMessageSize = 4096;
+    options.MaximumParallelInvocationsPerClient = 1;
+    options.EnableDetailedErrors = false;
+});
 builder.Services.AddScoped<LiveSessionService>();
 builder.Services.AddOptions<LiveKitOptions>()
     .BindConfiguration(LiveKitOptions.SectionName)
@@ -216,6 +227,17 @@ builder.Services.AddRateLimiter(options =>
         {
             PermitLimit = 120, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
         }));
+    options.AddPolicy(CommunityEndpoints.PostCreateRateLimitPolicy, context =>
+    {
+        var partitionKey = context.User.FindFirstValue("sub")
+            ?? context.User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? context.Connection.RemoteIpAddress?.ToString()
+            ?? "anonymous";
+        return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 2, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
+        });
+    });
 });
 
 // JWT Bearer Authentication & Token Validation
@@ -290,6 +312,15 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         // Ensures suspended users or revoked/unapproved tokens cannot access APIs using an old unexpired JWT.
         options.Events = new JwtBearerEvents
         {
+            OnMessageReceived = context =>
+            {
+                // Browser WebSocket/SSE transports cannot set the Authorization header.
+                // Accept query tokens only for the forum hub, never for REST endpoints.
+                if (context.Request.Path.StartsWithSegments(CommunityHub.Route) &&
+                    context.Request.Query.TryGetValue("access_token", out var token))
+                    context.Token = token;
+                return Task.CompletedTask;
+            },
             OnTokenValidated = async context =>
             {
                 var userManager = context.HttpContext.RequestServices.GetRequiredService<UserManager<ApplicationUser>>();
@@ -362,6 +393,9 @@ builder.Services.AddAuthorization(options =>
 
     options.AddPolicy(AuthorizationPolicies.ActiveUser, policy =>
         policy.RequireAuthenticatedUser().RequireClaim(AuthTokenIssuer.ActiveClaim, "true"));
+
+    options.AddPolicy(CommunityEndpoints.StudentOrTeacherPolicy, policy =>
+        policy.RequireRole(UserRoles.Student, UserRoles.Teacher));
 });
 
 var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
@@ -406,6 +440,10 @@ app.MapTeacherProfileEndpoints();
 app.MapClassEndpoints();
 app.MapDiscoveryEndpoints();
 app.MapDemoEndpoints();
+app.MapCommunityEndpoints();
+app.MapNotificationEndpoints();
+app.MapHub<CommunityHub>(CommunityHub.Route, options =>
+    options.CloseOnAuthenticationExpiration = true);
 app.MapLiveSessionEndpoints();
 
 if (app.Environment.IsDevelopment())

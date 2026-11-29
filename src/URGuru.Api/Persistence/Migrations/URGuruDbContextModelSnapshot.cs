@@ -1313,6 +1313,14 @@ namespace URGuru.Api.Persistence.Migrations
 
                     b.HasIndex("ForumPostId", "Status");
 
+                    b.HasIndex("ReportedByUserId", "ForumCommentId")
+                        .IsUnique()
+                        .HasFilter("[ForumCommentId] IS NOT NULL");
+
+                    b.HasIndex("ReportedByUserId", "ForumPostId")
+                        .IsUnique()
+                        .HasFilter("[ForumPostId] IS NOT NULL");
+
                     b.ToTable("ForumReports", "community", t =>
                         {
                             t.HasCheckConstraint("CK_ForumReports_Target", "([ForumPostId] IS NOT NULL AND [ForumCommentId] IS NULL) OR ([ForumPostId] IS NULL AND [ForumCommentId] IS NOT NULL)");
