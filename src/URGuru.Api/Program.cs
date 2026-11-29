@@ -16,6 +16,7 @@ using URGuru.Api.Classes;
 using URGuru.Api.Discovery;
 using URGuru.Api.Demos;
 using URGuru.Api.Community;
+using URGuru.Api.Notifications;
 using URGuru.Integrations.Abstractions;
 using URGuru.Integrations.ObjectStorage;
 using URGuru.Modules.Profiles.Domain;
@@ -133,6 +134,7 @@ builder.Services.AddScoped<TeacherFinalReviewService>();
 builder.Services.AddScoped<ClassService>();
 builder.Services.AddScoped<CommunityService>();
 builder.Services.AddScoped<CommunityLiveUpdates>();
+builder.Services.AddScoped<NotificationService>();
 builder.Services.AddSignalR(options =>
 {
     options.MaximumReceiveMessageSize = 4096;
@@ -417,6 +419,7 @@ app.MapClassEndpoints();
 app.MapDiscoveryEndpoints();
 app.MapDemoEndpoints();
 app.MapCommunityEndpoints();
+app.MapNotificationEndpoints();
 app.MapHub<CommunityHub>(CommunityHub.Route, options =>
     options.CloseOnAuthenticationExpiration = true);
 
