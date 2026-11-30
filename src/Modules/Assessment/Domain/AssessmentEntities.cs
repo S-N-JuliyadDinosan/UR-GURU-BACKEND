@@ -22,6 +22,8 @@ public sealed class XactExam
     public Guid SubjectId { get; set; }
     public string Medium { get; set; } = "Tamil";
     public Guid? OwnerTeacherId { get; set; }
+    /// <summary>Student who generated a Practice/Mock exam. Null for teacher papers.</summary>
+    public Guid? OwnerStudentId { get; set; }
     public string Title { get; set; } = string.Empty;
     public int DurationMinutes { get; set; } = 60;
     public int QuestionCount { get; set; }

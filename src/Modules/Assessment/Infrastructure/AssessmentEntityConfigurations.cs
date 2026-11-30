@@ -39,6 +39,7 @@ public sealed class AssessmentEntityConfigurations :
 
         builder.HasIndex(e => new { e.SubjectId, e.Status });
         builder.HasIndex(e => e.OwnerTeacherId);
+        builder.HasIndex(e => e.OwnerStudentId);
     }
 
     public void Configure(EntityTypeBuilder<XactExamQuestion> builder)
