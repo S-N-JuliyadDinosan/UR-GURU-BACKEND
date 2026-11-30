@@ -78,6 +78,7 @@ public sealed class SqlServerResourceTests
                     Id = classId,
                     TeacherProfileId = teacherProfile.Id,
                     Title = "SQL Server Concurrency Class",
+                    Grade = 12,
                     Status = ClassStatus.Published
                 };
                 db.ClassOfferings.Add(classOffering);
