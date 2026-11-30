@@ -23,6 +23,9 @@ public sealed class LiveSession
     public DateTimeOffset? ActualEndAtUtc { get; set; }
     public DateTimeOffset? CancelledAtUtc { get; set; }
     public string? CancellationReason { get; set; }
+    /// <summary>Admin review flag (incident/quality); does not change the session status.</summary>
+    public DateTimeOffset? FlaggedAtUtc { get; set; }
+    public string? FlagReason { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? UpdatedAtUtc { get; set; }
 

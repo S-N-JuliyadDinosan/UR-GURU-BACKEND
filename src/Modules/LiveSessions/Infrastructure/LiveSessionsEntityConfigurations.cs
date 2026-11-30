@@ -26,6 +26,7 @@ public sealed class LiveSessionsEntityConfigurations :
 
         builder.HasIndex(s => new { s.BatchId, s.Status, s.ScheduledStartAtUtc });
         builder.HasIndex(s => s.ProviderSessionId);
+        builder.Property(s => s.FlagReason).HasMaxLength(500);
     }
 
     public void Configure(EntityTypeBuilder<LiveAttendance> builder)
