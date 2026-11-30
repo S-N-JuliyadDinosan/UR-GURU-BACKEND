@@ -15,6 +15,8 @@ public sealed class ProfilesEntityConfigurations :
         builder.ToTable("StudentProfiles", "profiles");
         builder.HasKey(p => p.Id);
         builder.HasIndex(p => p.UserId).IsUnique();
+        builder.Property(p => p.StudentCode).HasMaxLength(16).IsRequired();
+        builder.HasIndex(p => p.StudentCode).IsUnique();
         builder.Property(p => p.Medium).HasMaxLength(20).IsRequired();
         builder.Property(p => p.School).HasMaxLength(200);
         builder.Property(p => p.District).HasMaxLength(100);
@@ -26,6 +28,10 @@ public sealed class ProfilesEntityConfigurations :
         builder.HasKey(p => p.Id);
         builder.HasIndex(p => p.UserId).IsUnique();
         builder.HasIndex(p => new { p.VerificationStatus, p.Id });
+        builder.Property(p => p.IsPubliclyListed).HasDefaultValue(true);
+        builder.Property(p => p.TeacherCode).HasMaxLength(16).IsRequired();
+        builder.Property(p => p.ClosureReason).HasMaxLength(500);
+        builder.HasIndex(p => p.TeacherCode).IsUnique();
         builder.Property(p => p.Headline).HasMaxLength(200);
         builder.Property(p => p.Bio).HasMaxLength(2000);
         builder.Property(p => p.NicNumber).HasMaxLength(20).IsRequired();

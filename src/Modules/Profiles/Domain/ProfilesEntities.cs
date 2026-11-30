@@ -11,6 +11,8 @@ public sealed class StudentProfile
 {
     public Guid Id { get; set; }
     public Guid UserId { get; set; }
+    /// <summary>Human-readable reference shown to admins (e.g. ST-0001). Assigned on first save.</summary>
+    public string StudentCode { get; set; } = string.Empty;
     public int Grade { get; set; } // 12 or 13
     public string Medium { get; set; } = "Tamil"; // Tamil, Sinhala, English
     public Guid StreamId { get; set; }
@@ -24,6 +26,8 @@ public sealed class TeacherProfile
 {
     public Guid Id { get; set; }
     public Guid UserId { get; set; }
+    /// <summary>Human-readable reference shown to admins (e.g. TE-0001). Assigned on first save.</summary>
+    public string TeacherCode { get; set; } = string.Empty;
     public string Headline { get; set; } = string.Empty;
     public string Bio { get; set; } = string.Empty;
     public string NicNumber { get; set; } = string.Empty;
@@ -40,6 +44,11 @@ public sealed class TeacherProfile
     public string? InformationRequest { get; set; }
     public int ApplicationVersion { get; set; }
     public VerificationStatus VerificationStatus { get; set; } = VerificationStatus.Pending;
+    /// <summary>Admin publication control (ADM04). Approved teachers are hidden from public discovery when false.</summary>
+    public bool IsPubliclyListed { get; set; } = true;
+    /// <summary>Tutor account closed by an admin (permanent; distinct from a temporary suspension).</summary>
+    public DateTimeOffset? ClosedAtUtc { get; set; }
+    public string? ClosureReason { get; set; }
     public DateTimeOffset? VerifiedAtUtc { get; set; }
     public Guid? VerifiedByAdminId { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
