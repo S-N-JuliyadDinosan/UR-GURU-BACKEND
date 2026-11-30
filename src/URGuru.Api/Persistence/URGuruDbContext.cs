@@ -54,6 +54,8 @@ public class URGuruDbContext : IdentityDbContext<ApplicationUser, ApplicationRol
     public DbSet<TeacherApplicationReview> TeacherApplicationReviews => Set<TeacherApplicationReview>();
     public DbSet<TeacherInterview> TeacherInterviews => Set<TeacherInterview>();
     public DbSet<TeacherFinalReview> TeacherFinalReviews => Set<TeacherFinalReview>();
+    public DbSet<GuardianContact> GuardianContacts => Set<GuardianContact>();
+    public DbSet<ConsentRecord> ConsentRecords => Set<ConsentRecord>();
 
     // Catalog entities
     public DbSet<StreamEntity> Streams => Set<StreamEntity>();
@@ -104,6 +106,10 @@ public class URGuruDbContext : IdentityDbContext<ApplicationUser, ApplicationRol
 
     // Notifications entities
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<Announcement> Announcements => Set<Announcement>();
+    public DbSet<TutorMessage> TutorMessages => Set<TutorMessage>();
+    public DbSet<PlatformSetting> PlatformSettings => Set<PlatformSetting>();
+    public DbSet<TrialBooking> TrialBookings => Set<TrialBooking>();
 
     // Safeguarding entities
     public DbSet<SupportCase> SupportCases => Set<SupportCase>();
@@ -221,6 +227,14 @@ public class URGuruDbContext : IdentityDbContext<ApplicationUser, ApplicationRol
             b.HasIndex(x => new { x.TeacherProfileId, x.ReviewedAtUtc });
             b.HasOne<TeacherProfile>().WithMany().HasForeignKey(x => x.TeacherProfileId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.ReviewedByAdminId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<ConsentRecord>(b =>
+        {
+            b.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(c => c.RecordedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         builder.Entity<StudentSubject>(b =>
@@ -412,6 +426,11 @@ public class URGuruDbContext : IdentityDbContext<ApplicationUser, ApplicationRol
                 .WithMany()
                 .HasForeignKey(e => e.OwnerTeacherId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            b.HasOne<StudentProfile>()
+                .WithMany()
+                .HasForeignKey(e => e.OwnerStudentId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         builder.Entity<XactExamQuestion>(b =>
@@ -534,6 +553,75 @@ public class URGuruDbContext : IdentityDbContext<ApplicationUser, ApplicationRol
 
         // Confirmed Seed Data
         SeedInitialReferenceData(builder);
+    }
+
+    public const string StudentCodePrefix = "ST-";
+    public const string TeacherCodePrefix = "TE-";
+    public const string ClassCodePrefix = "CO-";
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var (students, teachers, classes) = PendingCodes();
+            if (students.Count > 0) AssignCodes(students, StudentCodePrefix, Highest(StudentCodes().FirstOrDefault()));
+            if (teachers.Count > 0) AssignCodes(teachers, TeacherCodePrefix, Highest(TeacherCodes().FirstOrDefault()));
+            if (classes.Count > 0) AssignCodes(classes, ClassCodePrefix, Highest(ClassCodes().FirstOrDefault()));
+            try { return base.SaveChanges(acceptAllChangesOnSuccess); }
+            catch (DbUpdateException) when (students.Count + teachers.Count + classes.Count > 0 && attempt < 4) { ResetCodes(students, teachers, classes); }
+        }
+    }
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var (students, teachers, classes) = PendingCodes();
+            if (students.Count > 0)
+                AssignCodes(students, StudentCodePrefix, Highest(await StudentCodes().FirstOrDefaultAsync(cancellationToken)));
+            if (teachers.Count > 0)
+                AssignCodes(teachers, TeacherCodePrefix, Highest(await TeacherCodes().FirstOrDefaultAsync(cancellationToken)));
+            if (classes.Count > 0)
+                AssignCodes(classes, ClassCodePrefix, Highest(await ClassCodes().FirstOrDefaultAsync(cancellationToken)));
+            try { return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken); }
+            // A concurrent registration may take the same code; recompute and retry a few times.
+            catch (DbUpdateException) when (students.Count + teachers.Count + classes.Count > 0 && attempt < 4) { ResetCodes(students, teachers, classes); }
+        }
+    }
+
+    /// <summary>Profiles added without a readable code (ST-0001 / TE-0001); codes are assigned at save time.</summary>
+    private (List<Action<string>> Students, List<Action<string>> Teachers, List<Action<string>> Classes) PendingCodes() => (
+        ChangeTracker.Entries<StudentProfile>().Where(e => e.State == EntityState.Added && string.IsNullOrEmpty(e.Entity.StudentCode))
+            .Select(e => (Action<string>)(code => e.Entity.StudentCode = code)).ToList(),
+        ChangeTracker.Entries<TeacherProfile>().Where(e => e.State == EntityState.Added && string.IsNullOrEmpty(e.Entity.TeacherCode))
+            .Select(e => (Action<string>)(code => e.Entity.TeacherCode = code)).ToList(),
+        ChangeTracker.Entries<ClassOffering>().Where(e => e.State == EntityState.Added && string.IsNullOrEmpty(e.Entity.ClassCode))
+            .Select(e => (Action<string>)(code => e.Entity.ClassCode = code)).ToList());
+
+    private IQueryable<string> StudentCodes() => StudentProfiles.AsNoTracking()
+        .Where(p => p.StudentCode.StartsWith(StudentCodePrefix))
+        .OrderByDescending(p => p.StudentCode.Length).ThenByDescending(p => p.StudentCode).Select(p => p.StudentCode);
+
+    private IQueryable<string> TeacherCodes() => TeacherProfiles.AsNoTracking()
+        .Where(p => p.TeacherCode.StartsWith(TeacherCodePrefix))
+        .OrderByDescending(p => p.TeacherCode.Length).ThenByDescending(p => p.TeacherCode).Select(p => p.TeacherCode);
+
+    private IQueryable<string> ClassCodes() => ClassOfferings.AsNoTracking()
+        .Where(p => p.ClassCode.StartsWith(ClassCodePrefix))
+        .OrderByDescending(p => p.ClassCode.Length).ThenByDescending(p => p.ClassCode).Select(p => p.ClassCode);
+
+    private static int Highest(string? code) =>
+        code is { Length: > 3 } && int.TryParse(code.AsSpan(3), out var n) ? n : 0;
+
+    private static void AssignCodes(List<Action<string>> pending, string prefix, int highest)
+    {
+        foreach (var assign in pending) assign($"{prefix}{++highest:0000}");
+    }
+
+    private static void ResetCodes(params List<Action<string>>[] groups)
+    {
+        foreach (var reset in groups.SelectMany(g => g)) reset(string.Empty);
     }
 
     private static void SeedInitialReferenceData(ModelBuilder builder)
