@@ -432,7 +432,6 @@ if (app.Environment.IsDevelopment())
         .ExcludeFromDescription();
 }
 
-app.Run(); //test
-
+app.Run();
 // Allows WebApplicationFactory-based integration tests.
 public partial class Program { }
