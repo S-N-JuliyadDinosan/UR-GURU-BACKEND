@@ -95,7 +95,13 @@ public sealed class Refund
     public RefundStatus Status { get; set; } = RefundStatus.Requested;
     public Guid? ReviewedByAdminId { get; set; }
     public DateTimeOffset? ReviewedAtUtc { get; set; }
+    public string? ReviewReason { get; set; }
     public DateTimeOffset? ProcessedAtUtc { get; set; }
     public string? ExternalReference { get; set; }
+    public decimal? ActualRefundedAmount { get; set; }
+    public string? CurrencyCode { get; set; }
+    public DateTimeOffset? CompletedAtUtc { get; set; }
+    public Guid? CompletedByAdminId { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+    public byte[]? RowVersion { get; set; }
 }

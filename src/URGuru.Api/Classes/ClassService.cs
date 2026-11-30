@@ -1673,6 +1673,7 @@ public sealed class ClassService(
                     join u in db.Users.AsNoTracking() on tp.UserId equals u.Id
                     where co.Status == ClassStatus.Published
                        && tp.VerificationStatus == VerificationStatus.Approved
+                       && tp.IsPublished
                        && u.IsActive
                        && u.SuspendedAtUtc == null
                     select new { ClassOffering = co, TeacherProfile = tp, User = u };
@@ -1770,6 +1771,7 @@ public sealed class ClassService(
                             where co.Id == classId
                                && co.Status == ClassStatus.Published
                                && tp.VerificationStatus == VerificationStatus.Approved
+                               && tp.IsPublished
                                && u.IsActive
                                && u.SuspendedAtUtc == null
                             select new
@@ -1852,6 +1854,7 @@ public sealed class ClassService(
                                   where co.Id == classId
                                      && co.Status == ClassStatus.Published
                                      && tp.VerificationStatus == VerificationStatus.Approved
+                                     && tp.IsPublished
                                      && u.IsActive
                                      && u.SuspendedAtUtc == null
                                   select co.Id)
@@ -1993,6 +1996,7 @@ public sealed class ClassService(
                               && (b.Status == BatchStatus.Scheduled || b.Status == BatchStatus.Ongoing)
                               && co.Status == ClassStatus.Published
                               && tp.VerificationStatus == VerificationStatus.Approved
+                              && tp.IsPublished
                               && u.IsActive
                               && u.SuspendedAtUtc == null
                            select new

@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
+using URGuru.Api.Admin;
 using URGuru.Api.Persistence;
 using URGuru.Api.Identity;
 using URGuru.Api.Users;
@@ -134,6 +135,8 @@ builder.Services.AddScoped<TeacherPrecheckService>();
 builder.Services.AddScoped<TeacherInterviewService>();
 builder.Services.AddScoped<TeacherFinalReviewService>();
 builder.Services.AddScoped<ClassService>();
+builder.Services.AddScoped<AdminService>();
+builder.Services.AddScoped<AdminReadService>();
 builder.Services.AddScoped<CommunityService>();
 builder.Services.AddScoped<CommunityLiveUpdates>();
 builder.Services.AddScoped<NotificationService>();
@@ -445,6 +448,7 @@ app.MapNotificationEndpoints();
 app.MapHub<CommunityHub>(CommunityHub.Route, options =>
     options.CloseOnAuthenticationExpiration = true);
 app.MapLiveSessionEndpoints();
+app.MapAdminEndpoints();
 
 if (app.Environment.IsDevelopment())
 {

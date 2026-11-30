@@ -1,7 +1,9 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using URGuru.Api.Persistence;
 using URGuru.Integrations.Abstractions;
+using URGuru.Modules.AuditReporting.Domain;
 using URGuru.Modules.Profiles.Domain;
 
 namespace URGuru.Api.Profiles;
@@ -62,7 +64,7 @@ public sealed class TeacherFinalReviewService(URGuruDbContext db, IEmailNotifica
     }
 
     public async Task<IResult> Decide(Guid teacherId, ClaimsPrincipal principal,
-        FinalDecisionRequest request, CancellationToken ct)
+        FinalDecisionRequest request, CancellationToken ct, string? correlationId = null)
     {
         var actor = Actor(principal);
         if (actor is null) return Results.Unauthorized();
@@ -99,6 +101,8 @@ public sealed class TeacherFinalReviewService(URGuruDbContext db, IEmailNotifica
             var expectedResult = profile.ApplicationStage == "InterviewPassed" ? "Passed" : "Failed";
             if (interview?.Result != expectedResult || !await Complete(profile, ct)) return Results.Conflict();
         }
+        var beforeStage = profile.ApplicationStage;
+        var beforeStatus = profile.VerificationStatus.ToString();
         var reason = request.Reason.Trim();
         profile.ApplicationStage = request.Decision switch
         {
@@ -125,12 +129,26 @@ public sealed class TeacherFinalReviewService(URGuruDbContext db, IEmailNotifica
             profile.VerifiedByAdminId = null;
         }
         profile.ApplicationVersion++;
+        var nowUtc = DateTimeOffset.UtcNow;
         var row = new TeacherFinalReview
         {
             Id = Guid.NewGuid(), TeacherProfileId = teacherId, ReviewedByAdminId = actor.Value,
-            Decision = request.Decision, Reason = reason, ReviewedAtUtc = DateTimeOffset.UtcNow
+            Decision = request.Decision, Reason = reason, ReviewedAtUtc = nowUtc
         };
         db.TeacherFinalReviews.Add(row);
+        db.AuditLogs.Add(new AuditLog
+        {
+            Id = Guid.NewGuid(),
+            ActorUserId = actor.Value,
+            ActionType = $"AdminTeacherDecision:{request.Decision}",
+            EntityType = "TeacherProfile",
+            EntityId = teacherId.ToString(),
+            Description = $"Teacher final decision '{request.Decision}'. Reason: {reason}",
+            BeforeData = JsonSerializer.Serialize(new { Stage = beforeStage, VerificationStatus = beforeStatus }),
+            AfterData = JsonSerializer.Serialize(new { Stage = profile.ApplicationStage, VerificationStatus = profile.VerificationStatus.ToString(), Decision = request.Decision, Reason = reason }),
+            CorrelationId = correlationId,
+            CreatedAtUtc = nowUtc
+        });
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return Results.Conflict(); }
         return await Notify(row, user.Email!, ct);
