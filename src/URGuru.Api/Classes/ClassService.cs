@@ -1672,7 +1672,7 @@ public sealed class ClassService(
                     join tp in db.TeacherProfiles.AsNoTracking() on co.TeacherProfileId equals tp.Id
                     join u in db.Users.AsNoTracking() on tp.UserId equals u.Id
                     where co.Status == ClassStatus.Published
-                       && tp.VerificationStatus == VerificationStatus.Approved
+                       && tp.VerificationStatus == VerificationStatus.Approved && tp.IsPubliclyListed
                        && u.IsActive
                        && u.SuspendedAtUtc == null
                     select new { ClassOffering = co, TeacherProfile = tp, User = u };
@@ -1769,7 +1769,7 @@ public sealed class ClassService(
                             join u in db.Users.AsNoTracking() on tp.UserId equals u.Id
                             where co.Id == classId
                                && co.Status == ClassStatus.Published
-                               && tp.VerificationStatus == VerificationStatus.Approved
+                               && tp.VerificationStatus == VerificationStatus.Approved && tp.IsPubliclyListed
                                && u.IsActive
                                && u.SuspendedAtUtc == null
                             select new
@@ -1851,7 +1851,7 @@ public sealed class ClassService(
                                   join u in db.Users.AsNoTracking() on tp.UserId equals u.Id
                                   where co.Id == classId
                                      && co.Status == ClassStatus.Published
-                                     && tp.VerificationStatus == VerificationStatus.Approved
+                                     && tp.VerificationStatus == VerificationStatus.Approved && tp.IsPubliclyListed
                                      && u.IsActive
                                      && u.SuspendedAtUtc == null
                                   select co.Id)
@@ -1992,7 +1992,7 @@ public sealed class ClassService(
                            where b.Id == batchId
                               && (b.Status == BatchStatus.Scheduled || b.Status == BatchStatus.Ongoing)
                               && co.Status == ClassStatus.Published
-                              && tp.VerificationStatus == VerificationStatus.Approved
+                              && tp.VerificationStatus == VerificationStatus.Approved && tp.IsPubliclyListed
                               && u.IsActive
                               && u.SuspendedAtUtc == null
                            select new
@@ -2292,6 +2292,7 @@ public sealed class ClassService(
                 x.Enrollment.AccessEndsAtUtc,
                 BatchStatus = x.Batch.Status,
                 HasOrderId = x.Enrollment.OrderId.HasValue,
+                OnHold = x.Enrollment.OnHoldAtUtc != null,
                 OrderStatus = x.Order != null ? (OrderStatus?)x.Order.Status : null,
                 Class = new StudentClassSummaryDto(
                     x.ClassOffering.Id,
@@ -2343,7 +2344,8 @@ public sealed class ClassService(
                 r.AccessEndsAtUtc,
                 r.BatchStatus,
                 r.HasOrderId,
-                r.OrderStatus
+                r.OrderStatus,
+                r.OnHold
             );
 
             var batchDto = new StudentBatchSummaryDto(
@@ -2518,6 +2520,7 @@ public sealed class ClassService(
                 x.Enrollment.AccessStartsAtUtc,
                 x.Enrollment.AccessEndsAtUtc,
                 HasOrderId = x.Enrollment.OrderId.HasValue,
+                OnHold = x.Enrollment.OnHoldAtUtc != null,
                 OrderStatus = x.Order != null ? (OrderStatus?)x.Order.Status : null
             })
             .ToListAsync(ct);
@@ -2537,7 +2540,8 @@ public sealed class ClassService(
                 r.AccessEndsAtUtc,
                 batchInfo.Batch.Status,
                 r.HasOrderId,
-                r.OrderStatus)
+                r.OrderStatus,
+                r.OnHold)
         )).ToList();
 
         var result = new PagedResult<TeacherBatchStudentDto>(
@@ -2558,10 +2562,11 @@ public sealed class ClassService(
         DateTimeOffset? accessEndsAt,
         BatchStatus batchStatus,
         bool hasOrderId,
-        OrderStatus? orderStatus)
+        OrderStatus? orderStatus,
+        bool onHold = false)
     {
         // 1. Enrollment status must be Active
-        if (enrollmentStatus != EnrollmentStatus.Active)
+        if (enrollmentStatus != EnrollmentStatus.Active || onHold)
         {
             return false;
         }

@@ -31,7 +31,7 @@ public sealed class DiscoveryService(URGuruDbContext db, IClock clock)
     {
         var classes = EligibleClasses();
         return db.TeacherProfiles.AsNoTracking()
-        .Where(p => p.VerificationStatus == VerificationStatus.Approved &&
+        .Where(p => p.VerificationStatus == VerificationStatus.Approved && p.IsPubliclyListed &&
             db.Users.Any(u => u.Id == p.UserId && u.IsActive && u.SuspendedAtUtc == null) &&
             classes.Any(c => c.TeacherProfileId == p.Id));
     }

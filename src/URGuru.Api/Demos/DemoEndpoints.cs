@@ -176,7 +176,7 @@ public static class DemoEndpoints
         if (!await db.PublicDemos().AnyAsync(d => d.ClassOfferingId == classId, ct) &&
             !await db.ClassOfferings.AnyAsync(c => c.Id == classId && c.Status == ClassStatus.Published &&
                 db.TeacherProfiles.Any(t => t.Id == c.TeacherProfileId &&
-                    t.VerificationStatus == VerificationStatus.Approved &&
+                    t.VerificationStatus == VerificationStatus.Approved && t.IsPubliclyListed &&
                     db.Users.Any(u => u.Id == t.UserId && u.IsActive && u.SuspendedAtUtc == null)), ct))
             return Results.NotFound();
         var rows = await db.PublicDemos().Where(d => d.ClassOfferingId == classId)

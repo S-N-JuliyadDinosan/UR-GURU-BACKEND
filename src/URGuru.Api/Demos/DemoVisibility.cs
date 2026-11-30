@@ -16,6 +16,6 @@ public static class DemoVisibility
             db.ClassOfferings.Any(c => c.Id == d.ClassOfferingId &&
                 c.TeacherProfileId == d.TeacherProfileId && c.Status == ClassStatus.Published &&
                 db.TeacherProfiles.Any(t => t.Id == c.TeacherProfileId &&
-                    t.VerificationStatus == VerificationStatus.Approved &&
+                    t.VerificationStatus == VerificationStatus.Approved && t.IsPubliclyListed &&
                     db.Users.Any(u => u.Id == t.UserId && u.IsActive && u.SuspendedAtUtc == null))));
 }
