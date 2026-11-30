@@ -30,7 +30,8 @@ public enum RefundStatus
     Requested = 0,
     Approved = 1,
     Rejected = 2,
-    Processed = 3
+    Processed = 3,
+    InformationRequested = 4
 }
 
 public sealed class Order
@@ -64,7 +65,12 @@ public sealed class Payment
     public PaymentStatus Status { get; set; } = PaymentStatus.Pending;
     public DateTimeOffset? VerifiedAtUtc { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
-
+    /// <summary>Finance review flag (suspicious or disputed transaction).</summary>
+    public DateTimeOffset? FlaggedAtUtc { get; set; }
+    public string? FlagReason { get; set; }
+    /// <summary>Manual reconciliation sign-off against the gateway statement.</summary>
+    public DateTimeOffset? ReconciledAtUtc { get; set; }
+    public Guid? ReconciledByAdminId { get; set; }
     public ICollection<PaymentEvent> PaymentEvents { get; set; } = new List<PaymentEvent>();
     public ICollection<Refund> Refunds { get; set; } = new List<Refund>();
 }
@@ -97,5 +103,7 @@ public sealed class Refund
     public DateTimeOffset? ReviewedAtUtc { get; set; }
     public DateTimeOffset? ProcessedAtUtc { get; set; }
     public string? ExternalReference { get; set; }
+    /// <summary>What the admin asked the student to clarify (status InformationRequested).</summary>
+    public string? InformationRequest { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
 }

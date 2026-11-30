@@ -71,6 +71,7 @@ public sealed class CommerceEntityConfigurations :
         builder.Property(p => p.Amount).HasPrecision(18, 2).IsRequired();
         builder.Property(p => p.CurrencyCode).HasMaxLength(10).IsRequired().HasDefaultValue("LKR");
         builder.Property(p => p.Status).HasConversion<string>().HasMaxLength(50).IsRequired();
+        builder.Property(p => p.FlagReason).HasMaxLength(500);
 
         builder.ToTable(t => t.HasCheckConstraint("CK_Payments_Amount", "[Amount] >= 0"));
 
@@ -109,6 +110,7 @@ public sealed class CommerceEntityConfigurations :
         builder.Property(r => r.Reason).HasMaxLength(500).IsRequired();
         builder.Property(r => r.Amount).HasPrecision(18, 2).IsRequired();
         builder.Property(r => r.Status).HasConversion<string>().HasMaxLength(50).IsRequired();
+        builder.Property(r => r.InformationRequest).HasMaxLength(1000);
         builder.Property(r => r.ExternalReference).HasMaxLength(100);
 
         builder.ToTable(t => t.HasCheckConstraint("CK_Refunds_Amount", "[Amount] > 0"));
