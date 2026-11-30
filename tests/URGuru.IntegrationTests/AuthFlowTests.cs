@@ -542,6 +542,8 @@ public sealed class AuthFlowTests
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
+            builder.UseSetting("BatchLifecycle:SweepEnabled", "false"); // deterministic tests: no background batch sweep
+            builder.UseSetting("BackgroundJobs:Enabled", "false");
             builder.ConfigureLogging(logging => logging.ClearProviders());
             builder.ConfigureTestServices(services =>
             {
