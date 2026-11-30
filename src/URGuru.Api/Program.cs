@@ -15,6 +15,17 @@ using URGuru.Api.Curriculum;
 using URGuru.Api.Classes;
 using URGuru.Api.Discovery;
 using URGuru.Api.Demos;
+using URGuru.Api.Admin;
+using URGuru.Api.Common;
+using URGuru.Api.Community;
+using URGuru.Api.LiveSessions;
+using URGuru.Api.Materials;
+using URGuru.Api.Notifications;
+using URGuru.Api.Payments;
+using URGuru.Api.Support;
+using URGuru.Api.Xact;
+using URGuru.Integrations.ExamMunnodi;
+using URGuru.Integrations.Sandbox;
 using URGuru.Integrations.Abstractions;
 using URGuru.Integrations.ObjectStorage;
 using URGuru.Modules.Profiles.Domain;
@@ -90,16 +101,33 @@ builder.Services.AddHealthChecks();
 builder.Services.AddSingleton<IClock, SystemClock>();
 
 // Persistence registration: single coordinated DbContext for the modular monolith
-var connectionString = builder.Configuration.GetConnectionString("SqlServer")
-    ?? throw new InvalidOperationException("Connection string 'SqlServer' is required.");
-
-builder.Services.AddDbContext<URGuruDbContext>(options =>
+// Development-only escape hatch for machines without SQL Server: Database:UseInMemory=true.
+// Data is lost on restart; never enabled outside Development.
+var useInMemoryDatabase = builder.Environment.IsDevelopment() &&
+    builder.Configuration.GetValue<bool>("Database:UseInMemory");
+if (useInMemoryDatabase)
 {
-    options.UseSqlServer(connectionString, sql =>
+    // Saved to a JSON file after each change and reloaded on start, so dev/test data survives restarts.
+    var snapshotPath = builder.Configuration["Database:SnapshotPath"] is { Length: > 0 } configured
+        ? configured : Path.Combine(builder.Environment.ContentRootPath, "artifacts", "dev-database.json");
+    builder.Services.AddSingleton(sp => new DevelopmentSnapshot(sp, sp.GetRequiredService<ILogger<DevelopmentSnapshot>>(), snapshotPath));
+    builder.Services.AddSingleton<DevelopmentSnapshotInterceptor>();
+    builder.Services.AddDbContext<URGuruDbContext>((sp, options) => options.UseInMemoryDatabase("urguru-dev")
+        .AddInterceptors(sp.GetRequiredService<DevelopmentSnapshotInterceptor>()));
+}
+else
+{
+    var connectionString = builder.Configuration.GetConnectionString("SqlServer")
+        ?? throw new InvalidOperationException("Connection string 'SqlServer' is required.");
+
+    builder.Services.AddDbContext<URGuruDbContext>(options =>
     {
-        sql.MigrationsAssembly(typeof(URGuruDbContext).Assembly.FullName);
+        options.UseSqlServer(connectionString, sql =>
+        {
+            sql.MigrationsAssembly(typeof(URGuruDbContext).Assembly.FullName);
+        });
     });
-});
+}
 
 // ASP.NET Core Identity with EF Core
 builder.Services.AddIdentityCore<ApplicationUser>(options =>
@@ -130,6 +158,13 @@ builder.Services.AddScoped<TeacherPrecheckService>();
 builder.Services.AddScoped<TeacherInterviewService>();
 builder.Services.AddScoped<TeacherFinalReviewService>();
 builder.Services.AddScoped<ClassService>();
+builder.Services.AddScoped<BatchLifecycleService>();
+builder.Services.AddOptions<BackgroundJobOptions>().BindConfiguration(BackgroundJobOptions.SectionName);
+builder.Services.AddScoped<BackgroundJobs>();
+if (builder.Configuration.GetValue("BackgroundJobs:Enabled", true))
+    builder.Services.AddHostedService<BackgroundJobsHostedService>();
+if (builder.Configuration.GetValue("BatchLifecycle:SweepEnabled", true))
+    builder.Services.AddHostedService<BatchLifecycleHostedService>();
 builder.Services.AddOptions<DemoOptions>().BindConfiguration(DemoOptions.SectionName)
     .Validate(o => o.MaxFileSizeBytes is >= 1024 and <= 1073741824 &&
         o.UploadExpiryMinutes is >= 1 and <= 120 && o.PlaybackExpirySeconds is >= 1 and <= 300 &&
@@ -138,6 +173,38 @@ builder.Services.AddOptions<DemoOptions>().BindConfiguration(DemoOptions.Section
 var storageSection = builder.Configuration.GetSection(PrivateStorageOptions.SectionName);
 builder.Services.Configure<PrivateStorageOptions>(storageSection);
 var storageOptions = storageSection.Get<PrivateStorageOptions>() ?? new PrivateStorageOptions();
+
+// MVP feature options and provider ports (Live, Payments, XACT). Vendors are not procured yet (ADR-002):
+// Development binds signed sandboxes; other environments fail closed with 503 until a real adapter is configured.
+builder.Services.AddOptions<CheckoutOptions>().BindConfiguration(CheckoutOptions.SectionName);
+builder.Services.AddOptions<MaterialOptions>().BindConfiguration(MaterialOptions.SectionName);
+builder.Services.AddOptions<SandboxProviderOptions>().BindConfiguration(SandboxProviderOptions.SectionName);
+builder.Services.AddOptions<ExamMunnodiOptions>().BindConfiguration(ExamMunnodiOptions.SectionName);
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddSingleton<IPaymentGateway, SandboxPaymentGateway>();
+    builder.Services.AddSingleton<ILiveVideoProvider, SandboxLiveVideoProvider>();
+}
+else
+{
+    builder.Services.AddSingleton<IPaymentGateway, UnavailablePaymentGateway>();
+    builder.Services.AddSingleton<ILiveVideoProvider, UnavailableLiveVideoProvider>();
+}
+var examMunnodiBaseUrl = builder.Configuration[$"{ExamMunnodiOptions.SectionName}:BaseUrl"];
+if (!string.IsNullOrWhiteSpace(examMunnodiBaseUrl))
+{
+    builder.Services.AddHttpClient<IXactQuestionSource, ExamMunnodiQuestionSource>((sp, client) =>
+    {
+        var o = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<ExamMunnodiOptions>>().Value;
+        client.BaseAddress = new Uri(o.BaseUrl);
+        client.Timeout = TimeSpan.FromSeconds(Math.Clamp(o.TimeoutSeconds, 1, 60));
+        if (!string.IsNullOrWhiteSpace(o.ApiKey)) client.DefaultRequestHeaders.Add("X-Api-Key", o.ApiKey);
+    });
+}
+else if (builder.Environment.IsDevelopment())
+    builder.Services.AddSingleton<IXactQuestionSource, SandboxXactQuestionSource>();
+else
+    builder.Services.AddSingleton<IXactQuestionSource, UnavailableXactQuestionSource>();
 
 if (builder.Environment.IsDevelopment())
 {
@@ -173,7 +240,7 @@ builder.Services.AddSingleton<IEmailNotificationSender>(services =>
     {
         logger.LogInformation("Identity email transport resolved: DevelopmentEmailSender. Mailbox: {Mailbox}",
             Path.Combine(builder.Environment.ContentRootPath, "artifacts", "identity-email"));
-        return new DevelopmentEmailSender(builder.Environment);
+        return new DevelopmentEmailSender(builder.Environment, settings.Value.PasswordLinkBaseUrl);
     }
     logger.LogInformation("Identity email transport resolved: SmtpIdentityEmailSender. Enabled: {Enabled}",
         settings.Value.Enabled);
@@ -367,6 +434,17 @@ builder.Services.AddAuditReportingModule();
 builder.Services.AddCommunityModule();
 
 var app = builder.Build();
+
+if (useInMemoryDatabase)
+{
+    var snapshot = app.Services.GetRequiredService<DevelopmentSnapshot>();
+    // Restore previous test data; only seed sample data when there is no saved file yet.
+    if (!await snapshot.LoadAsync()) await DevelopmentSeed.RunAsync(app.Services, app.Logger);
+    await DevelopmentSeed.EnsureReferenceDataAsync(app.Services, app.Logger);
+    await snapshot.SaveAsync();
+    app.Lifetime.ApplicationStopping.Register(() => snapshot.SaveAsync().GetAwaiter().GetResult());
+    app.Logger.LogWarning("Development data is saved to {Path}. Delete this file to reset to fresh sample data.", snapshot.FilePath);
+}
 app.UseExceptionHandler();
 app.UseHttpsRedirection();
 if (origins.Length > 0) app.UseCors("AngularClients");
@@ -384,6 +462,26 @@ app.MapTeacherProfileEndpoints();
 app.MapClassEndpoints();
 app.MapDiscoveryEndpoints();
 app.MapDemoEndpoints();
+app.MapLiveSessionEndpoints();
+app.MapPaymentEndpoints();
+app.MapAdminFinanceEndpoints();
+app.MapMaterialEndpoints();
+app.MapXactCatalogEndpoints();
+app.MapXactExamEndpoints();
+app.MapXactTeacherEndpoints();
+app.MapNotificationEndpoints();
+app.MapSupportEndpoints();
+app.MapCommunityEndpoints();
+app.MapAdminEndpoints();
+app.MapAdminStudentEndpoints();
+app.MapAdminTutorEndpoints();
+app.MapAdminClassEndpoints();
+app.MapAdminCatalogEndpoints();
+app.MapBatchLifecycleEndpoints();
+app.MapBackgroundJobEndpoints();
+app.MapAdminOperationsEndpoints();
+app.MapAdminCommunicationEndpoints();
+app.MapGuardianEndpoints();
 
 if (app.Environment.IsDevelopment())
 {
