@@ -300,6 +300,9 @@ namespace URGuru.Api.Persistence.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<Guid?>("OwnerStudentId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid?>("OwnerTeacherId")
                         .HasColumnType("uniqueidentifier");
 
@@ -320,6 +323,8 @@ namespace URGuru.Api.Persistence.Migrations
                         .HasColumnType("nvarchar(200)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("OwnerStudentId");
 
                     b.HasIndex("OwnerTeacherId");
 
@@ -801,6 +806,18 @@ namespace URGuru.Api.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("ChangesRequested")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTimeOffset?>("ChangesRequestedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ClassCode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("datetimeoffset");
 
@@ -834,6 +851,9 @@ namespace URGuru.Api.Persistence.Migrations
                         .HasColumnType("datetimeoffset");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ClassCode")
+                        .IsUnique();
 
                     b.HasIndex("TeacherProfileId");
 
@@ -880,6 +900,13 @@ namespace URGuru.Api.Persistence.Migrations
                     b.Property<DateTimeOffset>("EnrolledAtUtc")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<string>("HoldReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTimeOffset?>("OnHoldAtUtc")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<Guid?>("OrderId")
                         .HasColumnType("uniqueidentifier");
 
@@ -903,6 +930,47 @@ namespace URGuru.Api.Persistence.Migrations
                     b.HasIndex("BatchId", "StudentId", "Status");
 
                     b.ToTable("Enrollments", "classes");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.Classes.Domain.TrialBooking", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BatchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("LiveSessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("UpdatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BatchId");
+
+                    b.HasIndex("LiveSessionId", "StudentId");
+
+                    b.HasIndex("StudentId", "Status");
+
+                    b.ToTable("TrialBookings", "classes");
                 });
 
             modelBuilder.Entity("URGuru.Modules.Commerce.Domain.Order", b =>
@@ -986,6 +1054,13 @@ namespace URGuru.Api.Persistence.Migrations
                         .HasColumnType("nvarchar(10)")
                         .HasDefaultValue("LKR");
 
+                    b.Property<string>("FlagReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTimeOffset?>("FlaggedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<Guid>("OrderId")
                         .HasColumnType("uniqueidentifier");
 
@@ -1000,6 +1075,12 @@ namespace URGuru.Api.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTimeOffset?>("ReconciledAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ReconciledByAdminId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -1138,6 +1219,10 @@ namespace URGuru.Api.Persistence.Migrations
                     b.Property<string>("ExternalReference")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("InformationRequest")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
 
                     b.Property<Guid>("OrderId")
                         .HasColumnType("uniqueidentifier");
@@ -1695,6 +1780,13 @@ namespace URGuru.Api.Persistence.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<string>("FlagReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTimeOffset?>("FlaggedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<string>("ProviderName")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -1831,6 +1923,54 @@ namespace URGuru.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("URGuru.Modules.Notifications.Domain.Announcement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Audience")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("PublishedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("RecipientCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Status", "PublishedAtUtc");
+
+                    b.ToTable("Announcements", "notifications");
+                });
+
             modelBuilder.Entity("URGuru.Modules.Notifications.Domain.Notification", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1880,6 +2020,61 @@ namespace URGuru.Api.Persistence.Migrations
                     b.HasIndex("UserId", "IsRead", "CreatedAtUtc");
 
                     b.ToTable("Notifications", "notifications");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.Notifications.Domain.PlatformSetting", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("PlatformSettings", "notifications");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.Notifications.Domain.TutorMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("FromAdmin")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset?>("ReadAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("SenderUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TeacherProfileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TeacherProfileId", "CreatedAtUtc");
+
+                    b.ToTable("TutorMessages", "notifications");
                 });
 
             modelBuilder.Entity("URGuru.Modules.Payouts.Domain.FinancialLedgerEntry", b =>
@@ -2057,6 +2252,132 @@ namespace URGuru.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("URGuru.Modules.Profiles.Domain.ConsentRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CapturedByMethod")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)");
+
+                    b.Property<string>("ConsentStatus")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)");
+
+                    b.Property<string>("EvidenceRef")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<DateTimeOffset>("GrantedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("GuardianContactId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("PolicyVersion")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("PurposeCode")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("nvarchar(48)");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("RevocationReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTimeOffset?>("RevokedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("StudentProfileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecordedByUserId");
+
+                    b.HasIndex("StudentProfileId");
+
+                    b.HasIndex("GuardianContactId", "PurposeCode", "ConsentStatus");
+
+                    b.ToTable("ConsentRecords", "profiles");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.Profiles.Domain.GuardianContact", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ConsentContactStatus")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("EmailEncrypted")
+                        .HasMaxLength(1024)
+                        .HasColumnType("nvarchar(1024)");
+
+                    b.Property<string>("FullNameEncrypted")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("nvarchar(1024)");
+
+                    b.Property<bool>("IsPrimary")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("PhoneEncrypted")
+                        .HasMaxLength(1024)
+                        .HasColumnType("nvarchar(1024)");
+
+                    b.Property<string>("PreferredContactMethod")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)");
+
+                    b.Property<string>("RelationshipCode")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)");
+
+                    b.Property<DateTimeOffset?>("RemovedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("StudentProfileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("SuspendedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("SuspensionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("VerifiedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StudentProfileId", "RemovedAtUtc");
+
+                    b.ToTable("GuardianContacts", "profiles");
+                });
+
             modelBuilder.Entity("URGuru.Modules.Profiles.Domain.StudentProfile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2087,6 +2408,11 @@ namespace URGuru.Api.Persistence.Migrations
                     b.Property<Guid>("StreamId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("StudentCode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
                     b.Property<DateTimeOffset?>("UpdatedAtUtc")
                         .HasColumnType("datetimeoffset");
 
@@ -2096,6 +2422,9 @@ namespace URGuru.Api.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("StreamId");
+
+                    b.HasIndex("StudentCode")
+                        .IsUnique();
 
                     b.HasIndex("UserId")
                         .IsUnique();
@@ -2306,6 +2635,13 @@ namespace URGuru.Api.Persistence.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
 
+                    b.Property<DateTimeOffset?>("ClosedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ClosureReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<string>("ContactNumber")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -2339,6 +2675,11 @@ namespace URGuru.Api.Persistence.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<bool>("IsPubliclyListed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
                     b.Property<string>("NicCheckStatus")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -2351,6 +2692,11 @@ namespace URGuru.Api.Persistence.Migrations
 
                     b.Property<bool>("PossibleNicDuplicate")
                         .HasColumnType("bit");
+
+                    b.Property<string>("TeacherCode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
 
                     b.Property<string>("TeachingMedium")
                         .IsRequired()
@@ -2375,6 +2721,9 @@ namespace URGuru.Api.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("NicNumber");
+
+                    b.HasIndex("TeacherCode")
+                        .IsUnique();
 
                     b.HasIndex("UserId")
                         .IsUnique();
@@ -2689,6 +3038,11 @@ namespace URGuru.Api.Persistence.Migrations
 
             modelBuilder.Entity("URGuru.Modules.Assessment.Domain.XactExam", b =>
                 {
+                    b.HasOne("URGuru.Modules.Profiles.Domain.StudentProfile", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerStudentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("URGuru.Modules.Profiles.Domain.TeacherProfile", null)
                         .WithMany()
                         .HasForeignKey("OwnerTeacherId")
@@ -2870,6 +3224,17 @@ namespace URGuru.Api.Persistence.Migrations
                     b.HasOne("URGuru.Modules.Profiles.Domain.StudentProfile", null)
                         .WithMany()
                         .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Batch");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.Classes.Domain.TrialBooking", b =>
+                {
+                    b.HasOne("URGuru.Modules.Classes.Domain.ClassBatch", "Batch")
+                        .WithMany()
+                        .HasForeignKey("BatchId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
@@ -3162,6 +3527,38 @@ namespace URGuru.Api.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("URGuru.Modules.Profiles.Domain.ConsentRecord", b =>
+                {
+                    b.HasOne("URGuru.Modules.Profiles.Domain.GuardianContact", "GuardianContact")
+                        .WithMany("Consents")
+                        .HasForeignKey("GuardianContactId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("URGuru.Modules.Identity.Domain.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("RecordedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("URGuru.Modules.Profiles.Domain.StudentProfile", null)
+                        .WithMany()
+                        .HasForeignKey("StudentProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("GuardianContact");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.Profiles.Domain.GuardianContact", b =>
+                {
+                    b.HasOne("URGuru.Modules.Profiles.Domain.StudentProfile", null)
+                        .WithMany()
+                        .HasForeignKey("StudentProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("URGuru.Modules.Profiles.Domain.StudentProfile", b =>
                 {
                     b.HasOne("URGuru.Modules.Catalog.Domain.Stream", null)
@@ -3399,6 +3796,11 @@ namespace URGuru.Api.Persistence.Migrations
             modelBuilder.Entity("URGuru.Modules.LiveSessions.Domain.LiveSession", b =>
                 {
                     b.Navigation("Attendances");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.Profiles.Domain.GuardianContact", b =>
+                {
+                    b.Navigation("Consents");
                 });
 
             modelBuilder.Entity("URGuru.Modules.Profiles.Domain.TeacherProfile", b =>
