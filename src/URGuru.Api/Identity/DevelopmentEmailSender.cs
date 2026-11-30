@@ -7,9 +7,11 @@ namespace URGuru.Api.Identity;
 public sealed class DevelopmentEmailSender : IEmailNotificationSender
 {
     private readonly string _directory;
+    private readonly string _linkBase;
 
-    public DevelopmentEmailSender(IWebHostEnvironment environment)
+    public DevelopmentEmailSender(IWebHostEnvironment environment, string passwordLinkBaseUrl = "http://localhost:4200/set-password")
     {
+        _linkBase = passwordLinkBaseUrl;
         if (!environment.IsDevelopment())
             throw new InvalidOperationException("The mock email sender is restricted to Development.");
         _directory = Path.Combine(environment.ContentRootPath, "artifacts", "identity-email");
@@ -33,7 +35,13 @@ public sealed class DevelopmentEmailSender : IEmailNotificationSender
     }
 
     public Task SendPasswordResetAsync(string email, string token, CancellationToken cancellationToken) =>
-        Save(email, "Reset your UR GURU password", token, cancellationToken);
+        Save(email, "Reset your UR GURU password", PasswordLinks.ResetBody(PasswordLinks.Build(_linkBase, email, token), token),
+            cancellationToken);
+
+    public Task SendAccountInvitationAsync(string email, string fullName, string role, string token,
+        CancellationToken cancellationToken) =>
+        Save(email, "Welcome to UR GURU - set your password",
+            PasswordLinks.InvitationBody(PasswordLinks.Build(_linkBase, email, token), token, fullName, role), cancellationToken);
 
     public Task SendTeacherInterviewAsync(string email, DateTimeOffset scheduledAtUtc,
         string meetLink, CancellationToken cancellationToken) =>
@@ -52,8 +60,8 @@ public sealed class DevelopmentEmailSender : IEmailNotificationSender
         {
             Subject = subject,
             Body = $"DEVELOPMENT ONLY - this message was not delivered to an email provider.\n\n{token}",
-            BodyEncoding = System.Text.Encoding.ASCII,
-            BodyTransferEncoding = System.Net.Mime.TransferEncoding.SevenBit,
+            BodyEncoding = System.Text.Encoding.UTF8,
+            BodyTransferEncoding = System.Net.Mime.TransferEncoding.QuotedPrintable,
             IsBodyHtml = false
         };
         using var client = new SmtpClient

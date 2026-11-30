@@ -16,6 +16,29 @@ public sealed class IdentityEmailOptions
     public string Password { get; set; } = "";
     public string FromAddress { get; set; } = "";
     public int TimeoutSeconds { get; set; } = 15;
+    /// <summary>Page where users set or reset their password; email links append ?email=…&amp;token=….</summary>
+    public string PasswordLinkBaseUrl { get; set; } = "http://localhost:4200/set-password";
+}
+
+public static class PasswordLinks
+{
+    public static string Build(string baseUrl, string email, string token) =>
+        $"{baseUrl.TrimEnd('/')}?email={Uri.EscapeDataString(email)}&token={Uri.EscapeDataString(token)}";
+
+    private static string Fallback(string token) =>
+        $"If the link does not open, copy this code into the UR GURU password form:\n{token}\n\n";
+
+    public static string InvitationBody(string link, string token, string fullName, string role) =>
+        $"Hello {fullName},\n\nA UR GURU {role.ToLowerInvariant()} account has been created for you. " +
+        $"Open this link to set your password and sign in:\n\n{link}\n\n" + Fallback(token) +
+        (role == "Teacher"
+            ? "After signing in, complete your tutor application (NIC front, NIC back and a face photo) and submit it for verification.\n\n"
+            : "") +
+        "If you were not expecting this, you can ignore this email.";
+
+    public static string ResetBody(string link, string token) =>
+        $"Open this link to choose a new UR GURU password:\n\n{link}\n\n" + Fallback(token) +
+        "The link can be used once. If you did not request a password reset, ignore this email.";
 }
 
 public sealed class SmtpIdentityEmailSender(IOptions<IdentityEmailOptions> options) : IEmailNotificationSender
@@ -31,7 +54,25 @@ public sealed class SmtpIdentityEmailSender(IOptions<IdentityEmailOptions> optio
     }
 
     public Task SendPasswordResetAsync(string email, string token, CancellationToken cancellationToken) =>
-        Send(email, "Reset your UR GURU password", "password reset", token, cancellationToken);
+        SendText(email, "Reset your UR GURU password",
+            PasswordLinks.ResetBody(PasswordLinks.Build(options.Value.PasswordLinkBaseUrl, email, token), token), cancellationToken);
+
+    public Task SendAccountInvitationAsync(string email, string fullName, string role, string token,
+        CancellationToken cancellationToken) =>
+        SendText(email, "Welcome to UR GURU – set your password",
+            PasswordLinks.InvitationBody(PasswordLinks.Build(options.Value.PasswordLinkBaseUrl, email, token), token, fullName, role),
+            cancellationToken);
+
+    private async Task SendText(string address, string subject, string body, CancellationToken ct)
+    {
+        if (!IsAvailable) throw new InvalidOperationException("Identity email delivery is disabled.");
+        var settings = options.Value;
+        using var message = new MailMessage(new MailAddress(settings.FromAddress), new MailAddress(address))
+        {
+            Subject = subject, IsBodyHtml = false, Body = body
+        };
+        await SendMessageAsync(message, settings, ct);
+    }
 
     public async Task SendTeacherInterviewAsync(string email, DateTimeOffset scheduledAtUtc,
         string meetLink, CancellationToken cancellationToken)
