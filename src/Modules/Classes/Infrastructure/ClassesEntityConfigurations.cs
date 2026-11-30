@@ -16,11 +16,14 @@ public sealed class ClassesEntityConfigurations :
     {
         builder.ToTable("ClassOfferings", "classes");
         builder.HasKey(c => c.Id);
+        builder.Property(c => c.ClassCode).HasMaxLength(16).IsRequired();
+        builder.HasIndex(c => c.ClassCode).IsUnique();
         builder.Property(c => c.Title).HasMaxLength(200).IsRequired();
         builder.Property(c => c.Description).HasMaxLength(2000).IsRequired();
         builder.Property(c => c.Medium).HasMaxLength(50).IsRequired();
         builder.Property(c => c.Grade).IsRequired();
         builder.Property(c => c.Status).HasConversion<string>().HasMaxLength(50).IsRequired();
+        builder.Property(c => c.ChangesRequested).HasMaxLength(1000);
 
         builder.ToTable(t => t.HasCheckConstraint("CK_ClassOfferings_Grade", "[Grade] IN (12, 13)"));
 
@@ -102,6 +105,7 @@ public sealed class ClassesEntityConfigurations :
         builder.ToTable("Enrollments", "classes");
         builder.HasKey(e => e.Id);
         builder.Property(e => e.Status).HasConversion<string>().HasMaxLength(50).IsRequired();
+        builder.Property(e => e.HoldReason).HasMaxLength(500);
 
         builder.HasIndex(e => new { e.BatchId, e.StudentId, e.Status });
         builder.HasIndex(e => e.StudentId);
