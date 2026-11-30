@@ -15,6 +15,7 @@ using URGuru.Api.Curriculum;
 using URGuru.Api.Classes;
 using URGuru.Api.Discovery;
 using URGuru.Api.Demos;
+using URGuru.Api.Resources;
 using URGuru.Api.Community;
 using URGuru.Api.Notifications;
 using URGuru.Integrations.Abstractions;
@@ -418,6 +419,7 @@ app.MapTeacherProfileEndpoints();
 app.MapClassEndpoints();
 app.MapDiscoveryEndpoints();
 app.MapDemoEndpoints();
+app.MapResourceEndpoints();
 app.MapCommunityEndpoints();
 app.MapNotificationEndpoints();
 app.MapHub<CommunityHub>(CommunityHub.Route, options =>
