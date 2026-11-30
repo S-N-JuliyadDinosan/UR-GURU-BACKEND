@@ -456,6 +456,5 @@ if (app.Environment.IsDevelopment())
 }
 
 app.Run();
-
 // Allows WebApplicationFactory-based integration tests.
 public partial class Program { }
