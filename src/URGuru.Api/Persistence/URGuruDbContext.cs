@@ -90,6 +90,9 @@ public class URGuruDbContext : IdentityDbContext<ApplicationUser, ApplicationRol
     // LiveSessions entities
     public DbSet<LiveSession> LiveSessions => Set<LiveSession>();
     public DbSet<LiveAttendance> LiveAttendances => Set<LiveAttendance>();
+    public DbSet<LiveSessionChangeLog> LiveSessionChangeLogs => Set<LiveSessionChangeLog>();
+    public DbSet<LiveSessionParticipantState> LiveSessionParticipantStates => Set<LiveSessionParticipantState>();
+    public DbSet<LiveWebhookEvent> LiveWebhookEvents => Set<LiveWebhookEvent>();
 
     // QuestionBank entities
     public DbSet<ExternalQuestionSource> ExternalQuestionSources => Set<ExternalQuestionSource>();
@@ -397,6 +400,14 @@ public class URGuruDbContext : IdentityDbContext<ApplicationUser, ApplicationRol
             b.HasOne<StudentProfile>()
                 .WithMany()
                 .HasForeignKey(a => a.StudentId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<LiveSessionParticipantState>(b =>
+        {
+            b.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(p => p.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
 

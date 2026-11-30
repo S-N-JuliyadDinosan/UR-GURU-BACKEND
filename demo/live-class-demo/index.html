@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UR GURU Live Class Demo</title>
+  <script src="https://cdn.jsdelivr.net/npm/livekit-client@2.9.1/dist/livekit-client.umd.min.js"></script>
+  <style>
+    :root { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; }
+    body { margin: 0; padding: 20px; max-width: 1120px; margin-inline: auto; }
+    h1, h2, h3 { margin-top: 0; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #cbd5e1; }
+    input, select { background: #0f172a; color: #f8fafc; border: 1px solid #475569; border-radius: 6px; padding: 8px 10px; min-width: 180px; }
+    button { background: #2563eb; color: #fff; border: none; border-radius: 6px; padding: 9px 14px; cursor: pointer; font-weight: 600; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.secondary { background: #475569; }
+    button.danger { background: #dc2626; }
+    button.success { background: #16a34a; }
+    .status-pill { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12px; background: #334155; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
+    .tile { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 10px; }
+    .tile video { width: 100%; border-radius: 6px; background: #000; max-height: 220px; object-fit: cover; }
+    .error { color: #fca5a5; margin-top: 8px; font-size: 14px; }
+    .info { color: #93c5fd; margin-top: 8px; font-size: 14px; }
+    .session-item { display: flex; justify-content: space-between; align-items: center; padding: 10px; border: 1px solid #334155; border-radius: 8px; margin-top: 8px; gap: 12px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <h1>UR GURU Live Class — Development Demo</h1>
+  <p style="color:#94a3b8;font-size:14px;">
+    Isolated development harness. Open two browser tabs (one Teacher, one Student) on <code>http://localhost:4200</code>.
+    Camera and microphone remain <strong>OFF</strong> on join until you enable them.
+  </p>
+
+  <div class="card">
+    <h2>1. Authenticate</h2>
+    <div class="row">
+      <label>API Base URL <input id="apiBase" value="https://localhost:5001" /></label>
+      <label>Email <input id="email" type="email" placeholder="teacher@example.com" /></label>
+      <label>Password <input id="password" type="password" /></label>
+      <button id="loginBtn">Login</button>
+    </div>
+    <div id="authStatus" class="info">Not signed in</div>
+  </div>
+
+  <div class="card">
+    <h2>2. Batch &amp; Sessions (Asia/Colombo)</h2>
+    <div class="row">
+      <label>Batch ID (GUID) <input id="batchId" placeholder="00000000-0000-0000-0000-000000000000" /></label>
+      <button id="loadSessionsBtn" class="secondary">Load Sessions</button>
+    </div>
+    <div id="scheduleBox" style="margin-top:12px;display:none;">
+      <div class="row">
+        <label>Session Title <input id="sessionTitle" value="A/L Live Revision" /></label>
+        <label>Starts In (min) <input id="startOffsetMin" type="number" value="0" style="min-width:90px" /></label>
+        <label>Duration (min) <input id="durationMin" type="number" value="60" style="min-width:90px" /></label>
+        <button id="scheduleBtn" class="success">Schedule Session (Teacher)</button>
+      </div>
+    </div>
+    <div id="sessionsList"></div>
+  </div>
+
+  <div class="card">
+    <h2>3. Classroom <span id="connState" class="status-pill">Disconnected</span></h2>
+    <div class="row">
+      <button id="camBtn" disabled>Camera: OFF</button>
+      <button id="micBtn" disabled>Mic: OFF</button>
+      <button id="screenBtn" disabled>Screen Share: OFF</button>
+      <button id="leaveBtn" class="danger" disabled>Leave</button>
+    </div>
+    <div id="modBox" style="margin-top:12px;display:none;">
+      <h3>Teacher Moderation</h3>
+      <div class="row">
+        <label>Student Profile ID (GUID) <input id="modStudentId" placeholder="StudentProfileId" /></label>
+        <button id="grantScreenBtn" class="success">Grant Screen Share</button>
+        <button id="revokeScreenBtn" class="secondary">Revoke Screen Share</button>
+        <button id="muteStudentBtn" class="secondary">Mute Mic</button>
+        <button id="removeStudentBtn" class="danger">Remove Student</button>
+        <button id="endSessionBtn" class="danger">End Session</button>
+      </div>
+    </div>
+    <div id="roomError" class="error"></div>
+    <div id="tiles" class="tiles"></div>
+  </div>
+
+  <script>
+    const { Room, RoomEvent, Track } = LivekitClient;
+    let jwt = null;
+    let currentRole = null;
+    let activeSessionId = null;
+    let room = null;
+    let camOn = false, micOn = false, screenOn = false;
+    let allowedSources = [];
+
+    const $ = (id) => document.getElementById(id);
+    const api = () => $('apiBase').value.replace(/\/+$/, '');
+    const fmtColombo = (iso) => new Date(iso).toLocaleString('en-LK', { timeZone: 'Asia/Colombo' });
+
+    async function apiFetch(path, opts = {}) {
+      const headers = { ...(opts.headers || {}) };
+      if (jwt) headers['Authorization'] = `Bearer ${jwt}`;
+      if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+      const res = await fetch(`${api()}${path}`, { ...opts, headers });
+      const text = await res.text();
+      const data = text ? JSON.parse(text) : null;
+      if (!res.ok) throw new Error(data?.detail || data?.error || data?.title || `HTTP ${res.status}`);
+      return data;
+    }
+
+    $('loginBtn').onclick = async () => {
+      try {
+        const res = await apiFetch('/api/v1/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ email: $('email').value, password: $('password').value })
+        });
+        jwt = res.accessToken;
+        const me = await apiFetch('/api/v1/auth/me');
+        currentRole = me.roles?.includes('Teacher') ? 'Teacher' : 'Student';
+        $('authStatus').textContent = `Signed in as ${currentRole} (${me.userId})`;
+        $('scheduleBox').style.display = currentRole === 'Teacher' ? 'block' : 'none';
+      } catch (e) {
+        $('authStatus').textContent = `Login failed: ${e.message}`;
+      }
+    };
+
+    $('loadSessionsBtn').onclick = loadSessions;
+    async function loadSessions() {
+      const batchId = $('batchId').value.trim();
+      if (!batchId) return;
+      try {
+        const page = await apiFetch(`/api/v1/batches/${batchId}/sessions`);
+        const container = $('sessionsList');
+        container.innerHTML = '';
+        for (const s of page.items) {
+          const div = document.createElement('div');
+          div.className = 'session-item';
+          div.innerHTML = `
+            <div>
+              <strong>${s.title}</strong> <span class="status-pill">${s.status}</span><br/>
+              <small>${fmtColombo(s.scheduledStartAtUtc)} – ${fmtColombo(s.scheduledEndAtUtc)} (Asia/Colombo)</small>
+            </div>
+            <div>
+              <button ${s.canJoinNow ? '' : 'disabled'} data-join="${s.id}">Join</button>
+            </div>`;
+          div.querySelector('[data-join]').onclick = () => joinSession(s.id);
+          container.appendChild(div);
+        }
+      } catch (e) {
+        $('roomError').textContent = e.message;
+      }
+    }
+
+    $('scheduleBtn').onclick = async () => {
+      const batchId = $('batchId').value.trim();
+      const start = new Date(Date.now() + Number($('startOffsetMin').value) * 60000);
+      const end = new Date(start.getTime() + Number($('durationMin').value) * 60000);
+      try {
+        await apiFetch(`/api/v1/teacher/batches/${batchId}/sessions`, {
+          method: 'POST',
+          body: JSON.stringify({
+            title: $('sessionTitle').value,
+            description: 'Demo live session',
+            scheduledStartAtUtc: start.toISOString(),
+            scheduledEndAtUtc: end.toISOString()
+          })
+        });
+        await loadSessions();
+      } catch (e) {
+        $('roomError').textContent = e.message;
+      }
+    };
+
+    async function joinSession(sessionId) {
+      $('roomError').textContent = '';
+      try {
+        const join = await apiFetch(`/api/v1/sessions/${sessionId}/join`, { method: 'POST' });
+        activeSessionId = sessionId;
+        allowedSources = join.canPublishSources || [];
+        room = new Room({ adaptiveStream: true, dynacast: true });
+
+        room
+          .on(RoomEvent.ConnectionStateChanged, (state) => { $('connState').textContent = state; })
+          .on(RoomEvent.TrackSubscribed, (track, pub, participant) => attachTrack(track, participant))
+          .on(RoomEvent.TrackUnsubscribed, (track) => track.detach().forEach(el => el.remove()))
+          .on(RoomEvent.LocalTrackPublished, (pub) => attachTrack(pub.track, room.localParticipant))
+          .on(RoomEvent.LocalTrackUnpublished, (pub) => pub.track?.detach().forEach(el => el.remove()))
+          .on(RoomEvent.ParticipantPermissionsChanged, (prev, participant) => {
+            if (participant.isLocal) {
+              const canScreen = participant.permissions?.canPublishSources?.includes(Track.Source.ScreenShare)
+                || participant.permissions?.canPublishSources?.includes('screen_share');
+              if (canScreen) {
+                if (!allowedSources.includes('screen_share')) allowedSources.push('screen_share');
+              } else {
+                allowedSources = allowedSources.filter(s => s !== 'screen_share');
+                if (screenOn) { room.localParticipant.setScreenShareEnabled(false); screenOn = false; }
+              }
+              refreshControls();
+            }
+          })
+          .on(RoomEvent.Disconnected, () => {
+            $('connState').textContent = 'Disconnected';
+            cleanupRoomUi();
+          });
+
+        await room.connect(join.url, join.token);
+        // Camera and microphone start OFF; permissions are not requested until clicked.
+        camOn = false; micOn = false; screenOn = false;
+        $('modBox').style.display = join.role === 'Teacher' ? 'block' : 'none';
+        refreshControls();
+      } catch (e) {
+        $('roomError').textContent = `Join failed: ${e.message}`;
+      }
+    }
+
+    function attachTrack(track, participant) {
+      if (!track || (track.kind !== 'video' && track.kind !== 'audio')) return;
+      let tile = document.getElementById(`tile-${participant.identity}`);
+      if (!tile) {
+        tile = document.createElement('div');
+        tile.id = `tile-${participant.identity}`;
+        tile.className = 'tile';
+        tile.innerHTML = `<div style="font-size:12px;color:#94a3b8;margin-bottom:6px;">${participant.name || participant.identity}</div>`;
+        $('tiles').appendChild(tile);
+      }
+      const el = track.attach();
+      tile.appendChild(el);
+    }
+
+    function refreshControls() {
+      const connected = room && room.state === 'connected';
+      $('camBtn').disabled = !connected;
+      $('micBtn').disabled = !connected;
+      $('screenBtn').disabled = !connected || !allowedSources.includes('screen_share');
+      $('leaveBtn').disabled = !connected;
+      $('camBtn').textContent = `Camera: ${camOn ? 'ON' : 'OFF'}`;
+      $('micBtn').textContent = `Mic: ${micOn ? 'ON' : 'OFF'}`;
+      $('screenBtn').textContent = `Screen Share: ${screenOn ? 'ON' : 'OFF'}`;
+    }
+
+    function cleanupRoomUi() {
+      $('tiles').innerHTML = '';
+      $('modBox').style.display = 'none';
+      room = null;
+      refreshControls();
+    }
+
+    $('camBtn').onclick = async () => { camOn = !camOn; await room.localParticipant.setCameraEnabled(camOn); refreshControls(); };
+    $('micBtn').onclick = async () => { micOn = !micOn; await room.localParticipant.setMicrophoneEnabled(micOn); refreshControls(); };
+    $('screenBtn').onclick = async () => { screenOn = !screenOn; await room.localParticipant.setScreenShareEnabled(screenOn); refreshControls(); };
+    $('leaveBtn').onclick = async () => { await room?.disconnect(); cleanupRoomUi(); };
+
+    const modId = () => $('modStudentId').value.trim();
+    $('grantScreenBtn').onclick = () => apiFetch(`/api/v1/teacher/sessions/${activeSessionId}/participants/${modId()}/screen-share`, { method: 'PUT', body: JSON.stringify({ canScreenShare: true }) });
+    $('revokeScreenBtn').onclick = () => apiFetch(`/api/v1/teacher/sessions/${activeSessionId}/participants/${modId()}/screen-share`, { method: 'PUT', body: JSON.stringify({ canScreenShare: false }) });
+    $('muteStudentBtn').onclick = () => apiFetch(`/api/v1/teacher/sessions/${activeSessionId}/participants/${modId()}/mute`, { method: 'POST', body: JSON.stringify({ source: 'microphone', muted: true }) });
+    $('removeStudentBtn').onclick = () => apiFetch(`/api/v1/teacher/sessions/${activeSessionId}/participants/${modId()}/remove`, { method: 'POST', body: JSON.stringify({ reason: 'Removed by teacher' }) });
+    $('endSessionBtn').onclick = async () => { await apiFetch(`/api/v1/teacher/sessions/${activeSessionId}/end`, { method: 'POST' }); await loadSessions(); };
+  </script>
+</body>
+</html>

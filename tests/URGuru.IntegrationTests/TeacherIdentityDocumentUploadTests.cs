@@ -575,6 +575,8 @@ public sealed class TeacherIdentityDocumentUploadTests
             builder.UseSetting("ConnectionStrings:SqlServer", "Server=localhost;Database=URGuru_Test;Trusted_Connection=True;TrustServerCertificate=True;");
             builder.UseSetting("IdentityEmail:FromAddress", "noreply@custom-domain.com");
             builder.UseSetting("PrivateStorage:Provider", "Local");
+            builder.UseSetting("LiveKit:ApiKey", "PROD_TEST_LIVEKIT_KEY");
+            builder.UseSetting("LiveKit:ApiSecret", "PROD_TEST_LIVEKIT_SECRET_AT_LEAST_32_CHARS!");
         });
 
         using var scope = factory.Services.CreateScope();

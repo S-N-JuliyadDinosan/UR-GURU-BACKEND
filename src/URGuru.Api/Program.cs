@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
+using URGuru.Api.Admin;
 using URGuru.Api.Persistence;
 using URGuru.Api.Identity;
 using URGuru.Api.Users;
@@ -17,7 +18,9 @@ using URGuru.Api.Discovery;
 using URGuru.Api.Demos;
 using URGuru.Api.Community;
 using URGuru.Api.Notifications;
+using URGuru.Api.LiveSessions;
 using URGuru.Integrations.Abstractions;
+using URGuru.Integrations.LiveClasses;
 using URGuru.Integrations.ObjectStorage;
 using URGuru.Modules.Profiles.Domain;
 using URGuru.BuildingBlocks.Core;
@@ -132,6 +135,8 @@ builder.Services.AddScoped<TeacherPrecheckService>();
 builder.Services.AddScoped<TeacherInterviewService>();
 builder.Services.AddScoped<TeacherFinalReviewService>();
 builder.Services.AddScoped<ClassService>();
+builder.Services.AddScoped<AdminService>();
+builder.Services.AddScoped<AdminReadService>();
 builder.Services.AddScoped<CommunityService>();
 builder.Services.AddScoped<CommunityLiveUpdates>();
 builder.Services.AddScoped<NotificationService>();
@@ -141,6 +146,26 @@ builder.Services.AddSignalR(options =>
     options.MaximumParallelInvocationsPerClient = 1;
     options.EnableDetailedErrors = false;
 });
+builder.Services.AddScoped<LiveSessionService>();
+builder.Services.AddOptions<LiveKitOptions>()
+    .BindConfiguration(LiveKitOptions.SectionName)
+    .Validate(o =>
+        o.TokenTtlMinutes is >= 1 and <= 120 &&
+        o.WebhookClockSkewSeconds is >= 0 and <= 300 &&
+        o.MaxWebhookBodyBytes is >= 1024 and <= 2097152 &&
+        o.JoinBeforeStartMinutes is >= 0 and <= 120 &&
+        o.JoinAfterEndMinutes is >= 0 and <= 120 &&
+        o.RequestTimeoutSeconds is >= 1 and <= 60,
+        "Invalid LiveKit timing or payload limit configuration.")
+    .Validate(o => builder.Environment.IsDevelopment() ||
+        (!string.IsNullOrWhiteSpace(o.Url) &&
+         Uri.TryCreate(o.Url, UriKind.Absolute, out _) &&
+         !string.IsNullOrWhiteSpace(o.ApiKey) &&
+         !string.IsNullOrWhiteSpace(o.ApiSecret) &&
+         o.ApiSecret.Length >= 16),
+        "LiveKit:Url, LiveKit:ApiKey, and LiveKit:ApiSecret must be configured outside Development.")
+    .ValidateOnStart();
+builder.Services.AddHttpClient<ILiveVideoProvider, LiveKitProvider>();
 builder.Services.AddOptions<DemoOptions>().BindConfiguration(DemoOptions.SectionName)
     .Validate(o => o.MaxFileSizeBytes is >= 1024 and <= 1073741824 &&
         o.UploadExpiryMinutes is >= 1 and <= 120 && o.PlaybackExpirySeconds is >= 1 and <= 300 &&
@@ -422,6 +447,8 @@ app.MapCommunityEndpoints();
 app.MapNotificationEndpoints();
 app.MapHub<CommunityHub>(CommunityHub.Route, options =>
     options.CloseOnAuthenticationExpiration = true);
+app.MapLiveSessionEndpoints();
+app.MapAdminEndpoints();
 
 if (app.Environment.IsDevelopment())
 {

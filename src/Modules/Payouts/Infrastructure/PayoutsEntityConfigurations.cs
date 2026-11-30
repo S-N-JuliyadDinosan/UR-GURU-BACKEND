@@ -38,10 +38,16 @@ public sealed class PayoutsEntityConfigurations :
         builder.Property(p => p.CurrencyCode).HasMaxLength(10).IsRequired().HasDefaultValue("LKR");
         builder.Property(p => p.Status).HasConversion<string>().HasMaxLength(50).IsRequired();
         builder.Property(p => p.BankReference).HasMaxLength(100);
+        builder.Property(p => p.IdempotencyKey).HasMaxLength(100);
+        builder.Property(p => p.Reason).HasMaxLength(500);
+        builder.Property(p => p.RowVersion).IsRowVersion();
 
         builder.ToTable(t => t.HasCheckConstraint("CK_TeacherPayouts_Amount", "[Amount] > 0"));
 
         builder.HasIndex(p => new { p.TeacherProfileId, p.Status });
+        builder.HasIndex(p => p.IdempotencyKey)
+            .IsUnique()
+            .HasFilter("[IdempotencyKey] IS NOT NULL");
     }
 
     public void Configure(EntityTypeBuilder<FinancialLedgerEntry> builder)

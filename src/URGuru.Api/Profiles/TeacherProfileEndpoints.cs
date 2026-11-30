@@ -55,7 +55,8 @@ public static class TeacherProfileEndpoints
         precheck.MapGet("/{teacherId:guid}/images/{documentId:guid}",
             (Guid teacherId, Guid documentId, TeacherPrecheckService service, CancellationToken ct) =>
                 service.Image(teacherId, documentId, ct))
-            .Produces(200, contentType: "image/png").Produces(401).Produces(403).Produces(404).ProducesProblem(503);
+            .Produces(200, contentType: "image/png", additionalContentTypes: ["image/jpeg"])
+            .Produces(401).Produces(403).Produces(404).ProducesProblem(503);
         precheck.MapPost("/{teacherId:guid}/precheck",
             (Guid teacherId, ClaimsPrincipal principal, PrecheckDecisionRequest request,
                 TeacherPrecheckService service, CancellationToken ct) =>
@@ -103,8 +104,49 @@ public static class TeacherProfileEndpoints
             .Produces<TeacherApplicationResponse>(200).Produces(401).Produces(404).Produces(409);
         application.MapPut("/images/{slot}", (string slot, HttpContext http, ClaimsPrincipal principal,
             TeacherApplicationService service, CancellationToken ct) => service.Upload(slot, http, principal, ct))
-            .Produces<TeacherApplicationResponse>(200).Produces(401).Produces(404).Produces(409)
-            .ProducesProblem(413).ProducesProblem(415).ProducesProblem(503);
+            .Produces<TeacherApplicationResponse>(200).Produces(400).Produces(401).Produces(404).Produces(409)
+            .ProducesProblem(413).ProducesProblem(415).ProducesProblem(503)
+            .WithSummary("Upload teacher application image")
+            .WithDescription("Uploads a raw PNG or JPEG image (Content-Type: image/png or image/jpeg, max 5 MB) for slot NIC_Front, NIC_Back, or Face.")
+            .AddOpenApiOperationTransformer((operation, _, _) =>
+            {
+                if (operation.Parameters is { Count: > 0 })
+                {
+                    foreach (var parameter in operation.Parameters)
+                    {
+                        if (string.Equals(parameter.Name, "slot", StringComparison.OrdinalIgnoreCase) &&
+                            parameter is OpenApiParameter openApiParam)
+                        {
+                            openApiParam.Description = "Image slot: NIC_Front, NIC_Back, or Face";
+                        }
+                    }
+                }
+                operation.RequestBody = new OpenApiRequestBody
+                {
+                    Description = "Raw PNG or JPEG image binary (Content-Type: image/png or image/jpeg, max 5 MB)",
+                    Required = true,
+                    Content = new Dictionary<string, OpenApiMediaType>
+                    {
+                        ["image/png"] = new OpenApiMediaType
+                        {
+                            Schema = new OpenApiSchema
+                            {
+                                Type = JsonSchemaType.String,
+                                Format = "binary"
+                            }
+                        },
+                        ["image/jpeg"] = new OpenApiMediaType
+                        {
+                            Schema = new OpenApiSchema
+                            {
+                                Type = JsonSchemaType.String,
+                                Format = "binary"
+                            }
+                        }
+                    }
+                };
+                return Task.CompletedTask;
+            });
         application.MapPost("/submit", (ClaimsPrincipal principal, TeacherApplicationService service, CancellationToken ct) =>
             service.Submit(principal, ct)).Produces<TeacherApplicationResponse>(200)
             .Produces(401).Produces(404).ProducesProblem(409);

@@ -1,7 +1,9 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
+using System.Net.Http.Headers;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using SkiaSharp;
 using URGuru.Api.Persistence;
 using URGuru.Integrations.Abstractions;
 using URGuru.Modules.Profiles.Domain;
@@ -93,26 +95,40 @@ public sealed class TeacherApplicationService(URGuruDbContext db, IPrivateStorag
             return Results.Conflict();
         if (!Slots.Contains(slot, StringComparer.OrdinalIgnoreCase)) return Results.BadRequest();
         if (!storage.IsAvailable) return Results.Problem(statusCode: 503, title: "Private storage unavailable");
-        if (http.Request.ContentType != "image/png" || http.Request.ContentLength is null or < 45 or > MaxImageBytes)
-            return Results.Problem(statusCode: 415, title: "PNG image required (maximum 5 MB)");
+        if (!MediaTypeHeaderValue.TryParse(http.Request.ContentType, out var mediaType) ||
+            (!string.Equals(mediaType.MediaType, "image/png", StringComparison.OrdinalIgnoreCase) &&
+             !string.Equals(mediaType.MediaType, "image/jpeg", StringComparison.OrdinalIgnoreCase)))
+        {
+            return Results.Problem(statusCode: 415, title: "PNG or JPEG image required (maximum 5 MB)");
+        }
+        var isPng = string.Equals(mediaType.MediaType, "image/png", StringComparison.OrdinalIgnoreCase);
+        var contentType = isPng ? "image/png" : "image/jpeg";
+        var extension = isPng ? ".png" : ".jpg";
+        if (http.Request.ContentLength > MaxImageBytes)
+            return Results.Problem(statusCode: 413, title: "Image exceeds 5 MB limit");
+        if (http.Request.ContentLength is < 45)
+            return Results.BadRequest(new { error = isPng ? "Invalid PNG image." : "Invalid JPEG image." });
         using var buffer = new MemoryStream();
         var chunk = new byte[81920];
         while (true)
         {
             var read = await http.Request.Body.ReadAsync(chunk, ct);
             if (read == 0) break;
-            if (buffer.Length + read > MaxImageBytes) return Results.Problem(statusCode: 413);
+            if (buffer.Length + read > MaxImageBytes)
+                return Results.Problem(statusCode: 413, title: "Image exceeds 5 MB limit");
             await buffer.WriteAsync(chunk.AsMemory(0, read), ct);
         }
-        if (buffer.Length != http.Request.ContentLength) return Results.BadRequest();
+        if (http.Request.ContentLength is { } declaredLength && buffer.Length != declaredLength)
+            return Results.BadRequest(new { error = "Request body length does not match Content-Length." });
         var bytes = buffer.ToArray();
-        if (!ValidatePng(bytes)) return Results.BadRequest(new { error = "Invalid PNG image." });
+        if (isPng ? !ValidatePng(bytes) : !ValidateJpeg(bytes))
+            return Results.BadRequest(new { error = isPng ? "Invalid PNG image." : "Invalid JPEG image." });
         var normalized = "Application_" + Slots.Single(s => s.Equals(slot, StringComparison.OrdinalIgnoreCase));
-        var key = $"teachers/{profile.Id:N}/application/{Guid.NewGuid():N}.png";
+        var key = $"teachers/{profile.Id:N}/application/{Guid.NewGuid():N}{extension}";
         try
         {
             buffer.Position = 0;
-            await storage.SaveAsync(buffer, key, ".png", "image/png", ct);
+            await storage.SaveAsync(buffer, key, extension, contentType, ct);
         }
         catch (IOException) { return Results.Problem(statusCode: 503, title: "Private storage unavailable"); }
         var prior = await db.TeacherIdentityDocuments.Where(d => d.TeacherProfileId == profile.Id &&
@@ -121,7 +137,7 @@ public sealed class TeacherApplicationService(URGuruDbContext db, IPrivateStorag
         db.TeacherIdentityDocuments.Add(new TeacherIdentityDocument
         {
             Id = Guid.NewGuid(), TeacherProfileId = profile.Id, DocumentType = normalized,
-            SecureStorageKey = key, ContentType = "image/png", FileSizeBytes = bytes.Length
+            SecureStorageKey = key, ContentType = contentType, FileSizeBytes = bytes.Length
         });
         profile.ApplicationStage = "Draft";
         try { await db.SaveChangesAsync(ct); }
@@ -154,7 +170,101 @@ public sealed class TeacherApplicationService(URGuruDbContext db, IPrivateStorag
         return Results.Ok(await Response(profile, ct));
     }
 
-    private static bool ValidatePng(byte[] bytes)
+    internal static bool ValidateJpeg(byte[] bytes)
+    {
+        if (bytes.Length < 45 || bytes[0] != 0xFF || bytes[1] != 0xD8 || bytes[2] != 0xFF)
+            return false;
+
+        if (!HasJpegEoiMarker(bytes) || !ValidateJpegStructure(bytes))
+            return false;
+
+        using var stream = new SKMemoryStream(bytes);
+        using var codec = SKCodec.Create(stream);
+        if (codec is null || codec.EncodedFormat != SKEncodedImageFormat.Jpeg)
+            return false;
+
+        var info = codec.Info;
+        if (info.Width is < 64 or > 4096 ||
+            info.Height is < 64 or > 4096 ||
+            (ulong)info.Width * (ulong)info.Height > 4_000_000)
+        {
+            return false;
+        }
+
+        var decodeInfo = new SKImageInfo(info.Width, info.Height, SKColorType.Rgba8888, SKAlphaType.Opaque);
+        using var bitmap = new SKBitmap(decodeInfo);
+        var result = codec.GetPixels(decodeInfo, bitmap.GetPixels());
+        return result == SKCodecResult.Success;
+    }
+
+    private static bool ValidateJpegStructure(ReadOnlySpan<byte> bytes)
+    {
+        var offset = 2;
+        var sawSof = false;
+        var sawSos = false;
+        while (offset < bytes.Length)
+        {
+            if (bytes[offset] != 0xFF) return false;
+            while (offset < bytes.Length && bytes[offset] == 0xFF) offset++;
+            if (offset >= bytes.Length) return false;
+
+            var marker = bytes[offset++];
+            if (marker == 0xD9) // EOI
+                return sawSof && sawSos;
+            if (marker == 0x00 || marker == 0xD8)
+                return false;
+            if (marker is >= 0xD0 and <= 0xD7 or 0x01)
+                continue;
+
+            if (offset + 2 > bytes.Length) return false;
+            var segLen = BinaryPrimitives.ReadUInt16BigEndian(bytes.Slice(offset, 2));
+            if (segLen < 2 || offset + segLen > bytes.Length) return false;
+            offset += segLen;
+
+            if (marker is 0xC0 or 0xC1 or 0xC2)
+                sawSof = true;
+
+            if (marker == 0xDA) // SOS
+            {
+                sawSos = true;
+                while (offset < bytes.Length)
+                {
+                    if (bytes[offset] != 0xFF)
+                    {
+                        offset++;
+                        continue;
+                    }
+                    var markerStart = offset;
+                    while (offset < bytes.Length && bytes[offset] == 0xFF) offset++;
+                    if (offset >= bytes.Length) return false;
+                    var next = bytes[offset++];
+                    if (next == 0x00 || next is >= 0xD0 and <= 0xD7)
+                        continue;
+                    if (next == 0xD9) // EOI
+                        return sawSof;
+                    if (next is 0xDA or 0xC4 or 0xDD or 0xDC)
+                    {
+                        offset = markerStart;
+                        break;
+                    }
+                    return false;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static bool HasJpegEoiMarker(ReadOnlySpan<byte> bytes)
+    {
+        var end = bytes.Length;
+        while (end > 2 && bytes[end - 1] == 0x00)
+        {
+            end--;
+        }
+        return end >= 2 && bytes[end - 2] == 0xFF && bytes[end - 1] == 0xD9;
+    }
+
+    internal static bool ValidatePng(byte[] bytes)
     {
         if (bytes.Length < 70 || !bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
             return false;
@@ -162,7 +272,13 @@ public sealed class TeacherApplicationService(URGuruDbContext db, IPrivateStorag
         uint width = 0, height = 0;
         int channels = 0;
         var sawHeader = false;
+        var sawIdat = false;
         var sawEnd = false;
+        var sawSrgb = false;
+        var sawGama = false;
+        var sawPhys = false;
+        var sawChrm = false;
+        var sawBkgd = false;
         using var compressed = new MemoryStream();
         while (offset + 12 <= bytes.Length)
         {
@@ -183,17 +299,47 @@ public sealed class TeacherApplicationService(URGuruDbContext db, IPrivateStorag
                     (ulong)width * height > 4_000_000 || data[8] != 8 || channels == 0 ||
                     data[10] != 0 || data[11] != 0 || data[12] != 0) return false;
             }
+            else if (type.SequenceEqual("sRGB"u8))
+            {
+                if (!sawHeader || sawIdat || sawSrgb || size != 1 || data[0] > 3) return false;
+                sawSrgb = true;
+            }
+            else if (type.SequenceEqual("gAMA"u8))
+            {
+                if (!sawHeader || sawIdat || sawGama || size != 4 || BinaryPrimitives.ReadUInt32BigEndian(data) == 0)
+                    return false;
+                sawGama = true;
+            }
+            else if (type.SequenceEqual("pHYs"u8))
+            {
+                if (!sawHeader || sawIdat || sawPhys || size != 9 || data[8] > 1) return false;
+                sawPhys = true;
+            }
+            else if (type.SequenceEqual("cHRM"u8))
+            {
+                if (!sawHeader || sawIdat || sawChrm || size != 32) return false;
+                sawChrm = true;
+            }
+            else if (type.SequenceEqual("bKGD"u8))
+            {
+                if (!sawHeader || sawIdat || sawBkgd || size != 6) return false;
+                sawBkgd = true;
+            }
             else if (type.SequenceEqual("IDAT"u8))
             {
                 if (!sawHeader || compressed.Length + size > MaxImageBytes) return false;
+                sawIdat = true;
                 compressed.Write(data);
             }
             else if (type.SequenceEqual("IEND"u8))
             {
-                if (size != 0 || compressed.Length == 0) return false;
+                if (!sawHeader || !sawIdat || size != 0 || compressed.Length == 0) return false;
                 sawEnd = true;
             }
-            else return false; // Reject metadata and ancillary chunks in identity evidence.
+            else
+            {
+                return false;
+            }
             offset += 12 + (int)size;
             if (sawEnd) break;
         }

@@ -40,6 +40,8 @@ public sealed class TeacherProfile
     public string? InformationRequest { get; set; }
     public int ApplicationVersion { get; set; }
     public VerificationStatus VerificationStatus { get; set; } = VerificationStatus.Pending;
+    public bool IsPublished { get; set; } = true;
+    public DateTimeOffset? PublishedAtUtc { get; set; }
     public DateTimeOffset? VerifiedAtUtc { get; set; }
     public Guid? VerifiedByAdminId { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;

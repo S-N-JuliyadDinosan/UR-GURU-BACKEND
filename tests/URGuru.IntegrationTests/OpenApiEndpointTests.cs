@@ -85,4 +85,32 @@ public sealed class OpenApiEndpointTests : IClassFixture<WebApplicationFactory<P
         var response = await _client.GetAsync("/swagger/index.html");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
+
+    [Fact]
+    public async Task OpenApi_Document_Declares_Binary_Png_RequestBody_For_Teacher_Application_Image_Upload()
+    {
+        var response = await _client.GetAsync("/openapi/v1.json");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var json = await response.Content.ReadAsStringAsync();
+        var doc = JsonNode.Parse(json);
+        Assert.NotNull(doc);
+
+        var putOp = doc["paths"]?["/api/v1/teachers/me/application/images/{slot}"]?["put"];
+        Assert.NotNull(putOp);
+
+        var requestBody = putOp["requestBody"];
+        Assert.NotNull(requestBody);
+        Assert.True(requestBody["required"]?.GetValue<bool>());
+
+        var pngSchema = requestBody["content"]?["image/png"]?["schema"];
+        Assert.NotNull(pngSchema);
+        Assert.Equal("string", pngSchema["type"]?.GetValue<string>());
+        Assert.Equal("binary", pngSchema["format"]?.GetValue<string>());
+
+        var jpegSchema = requestBody["content"]?["image/jpeg"]?["schema"];
+        Assert.NotNull(jpegSchema);
+        Assert.Equal("string", jpegSchema["type"]?.GetValue<string>());
+        Assert.Equal("binary", jpegSchema["format"]?.GetValue<string>());
+    }
 }
