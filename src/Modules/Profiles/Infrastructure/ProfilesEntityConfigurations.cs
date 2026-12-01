@@ -37,6 +37,7 @@ public sealed class ProfilesEntityConfigurations :
         builder.Property(p => p.TeachingMedium).HasMaxLength(20);
         builder.Property(p => p.InformationRequest).HasMaxLength(1000);
         builder.Property(p => p.ApplicationVersion).IsConcurrencyToken();
+        builder.Property(p => p.IsPublished).HasDefaultValue(true);
         builder.HasIndex(p => p.NicNumber);
 
         builder.HasMany(p => p.IdentityDocuments)

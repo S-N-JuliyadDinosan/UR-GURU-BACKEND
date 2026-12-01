@@ -46,8 +46,11 @@ public sealed class TeacherPayout
     public Guid? ApprovedByAdminId { get; set; }
     public Guid? ProcessedByAdminId { get; set; }
     public string? BankReference { get; set; }
+    public string? IdempotencyKey { get; set; }
+    public string? Reason { get; set; }
     public DateTimeOffset? ProcessedAtUtc { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+    public byte[]? RowVersion { get; set; }
 }
 
 public sealed class FinancialLedgerEntry

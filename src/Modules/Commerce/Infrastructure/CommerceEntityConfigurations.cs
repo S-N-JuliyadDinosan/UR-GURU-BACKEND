@@ -110,11 +110,18 @@ public sealed class CommerceEntityConfigurations :
         builder.Property(r => r.Amount).HasPrecision(18, 2).IsRequired();
         builder.Property(r => r.Status).HasConversion<string>().HasMaxLength(50).IsRequired();
         builder.Property(r => r.ExternalReference).HasMaxLength(100);
+        builder.Property(r => r.ReviewReason).HasMaxLength(500);
+        builder.Property(r => r.ActualRefundedAmount).HasPrecision(18, 2);
+        builder.Property(r => r.CurrencyCode).HasMaxLength(10);
+        builder.Property(r => r.RowVersion).IsRowVersion();
 
         builder.ToTable(t => t.HasCheckConstraint("CK_Refunds_Amount", "[Amount] > 0"));
 
         builder.HasIndex(r => r.OrderId);
         builder.HasIndex(r => r.PaymentId);
         builder.HasIndex(r => r.Status);
+        builder.HasIndex(r => r.ExternalReference)
+            .IsUnique()
+            .HasFilter("[ExternalReference] IS NOT NULL");
     }
 }
