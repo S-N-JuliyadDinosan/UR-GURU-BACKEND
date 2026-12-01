@@ -214,10 +214,72 @@ public sealed class XactSourceService
         return previews;
     }
 
+    public const string DefaultProviderCode = "EXAM_MUNNODI";
+
+    public bool IsExternalConfigured => !string.IsNullOrWhiteSpace(_options.Value.BaseUrl);
+
+    public async Task<ExternalQuestionSource?> ResolveActiveSourceAsync(
+        string? providerCode,
+        CancellationToken ct = default)
+    {
+        var normalized = string.IsNullOrWhiteSpace(providerCode)
+            ? DefaultProviderCode
+            : providerCode.Trim().ToUpperInvariant();
+
+        var source = await _db.ExternalQuestionSources
+            .FirstOrDefaultAsync(s => s.ProviderCode == normalized, ct);
+
+        if (source is null && normalized == DefaultProviderCode)
+        {
+            source = new ExternalQuestionSource
+            {
+                Id = Guid.NewGuid(),
+                ProviderCode = DefaultProviderCode,
+                DisplayName = "Exam Munnodi External Question Provider",
+                IsActive = true,
+                PermissionStatus = "PendingReview",
+                PermissionReference = "MOU-EXAM-MUNNODI-2026-DRAFT",
+                AllowedCachingPolicy = "ReferenceOnly",
+                CreatedAtUtc = DateTimeOffset.UtcNow
+            };
+            _db.ExternalQuestionSources.Add(source);
+            await _db.SaveChangesAsync(ct);
+        }
+
+        return source is { IsActive: true } ? source : null;
+    }
+
+    public async Task<(bool Exists, string? Stem, IReadOnlyList<string>? Options)> TryResolveSafeQuestionPreviewAsync(
+        string externalQuestionId,
+        CancellationToken ct = default)
+    {
+        if (!IsExternalConfigured)
+        {
+            return (true, null, null);
+        }
+
+        try
+        {
+            // Never return CorrectOptionIndex or Explanation from external provider in previews/papers.
+            var detail = await _examMunnodiClient.GetQuestionDetailAsync(externalQuestionId, ct);
+            if (detail is null)
+            {
+                return (false, null, null);
+            }
+
+            return (true, detail.Stem, detail.Options);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "External lookup failed for question {QuestionId}; falling back to reference-only mode.", externalQuestionId);
+            return (true, null, null);
+        }
+    }
+
     public async Task<XactSourceHealth> CheckSourceStatusAsync(CancellationToken ct = default)
     {
         var source = await _db.ExternalQuestionSources
-            .Where(s => s.ProviderCode == "EXAM_MUNNODI")
+            .Where(s => s.ProviderCode == DefaultProviderCode)
             .FirstOrDefaultAsync(ct);
 
         if (source == null)
@@ -225,7 +287,7 @@ public sealed class XactSourceService
             source = new ExternalQuestionSource
             {
                 Id = Guid.NewGuid(),
-                ProviderCode = "EXAM_MUNNODI",
+                ProviderCode = DefaultProviderCode,
                 DisplayName = "Exam Munnodi External Question Provider",
                 IsActive = true,
                 PermissionStatus = "PendingReview",
