@@ -41,6 +41,11 @@ public class URGuruDbContext : IdentityDbContext<ApplicationUser, ApplicationRol
     {
     }
 
+    /// <summary>For provider-specific subclasses (e.g. <see cref="MySqlURGuruDbContext"/>) that keep their own migrations.</summary>
+    protected URGuruDbContext(DbContextOptions options) : base(options)
+    {
+    }
+
     // Identity extra entities
     public DbSet<UserSession> UserSessions => Set<UserSession>();
     public DbSet<EmailVerificationOtp> EmailVerificationOtps => Set<EmailVerificationOtp>();

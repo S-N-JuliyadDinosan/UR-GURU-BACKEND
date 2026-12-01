@@ -66,7 +66,9 @@ public sealed class CurriculumService(URGuruDbContext db, IClock clock)
         // Serialize this endpoint's concurrent replacements before reading existing selections.
         var profiles = db.Database.IsSqlServer()
             ? db.StudentProfiles.FromSqlInterpolated($"SELECT * FROM [profiles].[StudentProfiles] WITH (UPDLOCK, HOLDLOCK) WHERE [UserId] = {userId}")
-            : db.StudentProfiles.Where(p => p.UserId == userId);
+            : db is MySqlURGuruDbContext
+                ? db.StudentProfiles.FromSqlInterpolated($"SELECT * FROM `profiles_StudentProfiles` WHERE `UserId` = {userId} FOR UPDATE")
+                : db.StudentProfiles.Where(p => p.UserId == userId);
         var profile = await profiles.SingleOrDefaultAsync(ct);
         if (profile is null) return Results.NotFound();
         if (!await SupportedStream(request.StreamId, ct)) return Invalid("Unsupported or inactive stream.");

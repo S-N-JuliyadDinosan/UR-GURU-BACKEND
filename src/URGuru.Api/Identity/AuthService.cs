@@ -154,7 +154,9 @@ public sealed class AuthService(
         // conversion deadlocks when two SQL Server requests refresh concurrently.
         var sessions = db.Database.IsSqlServer()
             ? db.UserSessions.FromSqlInterpolated($"SELECT * FROM [identity].[UserSessions] WITH (UPDLOCK, HOLDLOCK) WHERE [RefreshTokenHash] = {hash}")
-            : db.UserSessions.Where(s => s.RefreshTokenHash == hash);
+            : db is MySqlURGuruDbContext
+                ? db.UserSessions.FromSqlInterpolated($"SELECT * FROM `identity_UserSessions` WHERE `RefreshTokenHash` = {hash} FOR UPDATE")
+                : db.UserSessions.Where(s => s.RefreshTokenHash == hash);
         var session = await sessions.SingleOrDefaultAsync(ct);
         if (session is null) return InvalidCredentials();
 

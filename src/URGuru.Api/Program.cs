@@ -64,7 +64,36 @@ builder.Services.AddProblemDetails();
 // Malformed JSON is a client error, including in Development with exception handling enabled.
 builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(options =>
     options.ThrowOnBadRequest = false);
-builder.Services.AddOpenApi(options =>
+// "v1" documents every route (used by tests and tooling). "admin-mvp13" is the only document shown in Swagger UI:
+// the MVP-13 admin APIs from the tracker plus login, so a token can be obtained to try them.
+string[] adminMvp13Routes =
+[
+    "POST api/v1/auth/login",
+    "GET api/v1/admin/teachers/pending",
+    "GET api/v1/admin/teachers/{teacherId}/verification",
+    "POST api/v1/admin/teachers/{teacherId}/decision",
+    "PATCH api/v1/admin/teachers/{teacherId}/publication",
+    "PATCH api/v1/admin/classes/{classId}/publication",
+    "GET api/v1/admin/demos/pending",
+    "POST api/v1/admin/demos/{demoId}/decision",
+    "PATCH api/v1/admin/batches/{batchId}/capacity",
+    "POST api/v1/admin/refunds/{refundId}/decision",
+    "POST api/v1/admin/refunds/{refundId}/record-completion",
+    "POST api/v1/admin/payouts",
+    "PATCH api/v1/admin/users/{userId}/status"
+];
+builder.Services.AddOpenApi(ConfigureOpenApi);
+builder.Services.AddOpenApi("admin-mvp13", options =>
+{
+    ConfigureOpenApi(options);
+    options.ShouldInclude = description =>
+    {
+        var path = System.Text.RegularExpressions.Regex.Replace(description.RelativePath ?? "", @"\{(\w+)(:[^}]*)?\}", "{$1}");
+        return adminMvp13Routes.Contains($"{description.HttpMethod} {path.TrimEnd('/')}", StringComparer.OrdinalIgnoreCase);
+    };
+});
+
+static void ConfigureOpenApi(Microsoft.AspNetCore.OpenApi.OpenApiOptions options)
 {
     options.AddDocumentTransformer((document, context, cancellationToken) =>
     {
@@ -96,7 +125,7 @@ builder.Services.AddOpenApi(options =>
         }
         return Task.CompletedTask;
     });
-});
+}
 builder.Services.AddHealthChecks();
 builder.Services.AddSingleton<IClock, SystemClock>();
 
@@ -105,7 +134,16 @@ builder.Services.AddSingleton<IClock, SystemClock>();
 // Data is lost on restart; never enabled outside Development.
 var useInMemoryDatabase = builder.Environment.IsDevelopment() &&
     builder.Configuration.GetValue<bool>("Database:UseInMemory");
-if (useInMemoryDatabase)
+// Database:Provider=MySql uses a MySQL / MariaDB server (e.g. XAMPP) with ConnectionStrings:MySql; default is SQL Server.
+var useMySql = !useInMemoryDatabase &&
+    string.Equals(builder.Configuration["Database:Provider"], "MySql", StringComparison.OrdinalIgnoreCase);
+if (useMySql)
+{
+    var mySqlConnection = builder.Configuration.GetConnectionString("MySql") is { Length: > 0 } cs
+        ? cs : throw new InvalidOperationException("Connection string 'MySql' is required when Database:Provider=MySql.");
+    builder.Services.AddDbContext<URGuruDbContext, MySqlURGuruDbContext>(options => options.UseURGuruMySql(mySqlConnection));
+}
+else if (useInMemoryDatabase)
 {
     // Saved to a JSON file after each change and reloaded on start, so dev/test data survives restarts.
     var snapshotPath = builder.Configuration["Database:SnapshotPath"] is { Length: > 0 } configured
@@ -435,7 +473,30 @@ builder.Services.AddCommunityModule();
 
 var app = builder.Build();
 
-if (useInMemoryDatabase)
+if (useMySql)
+{
+    await MySqlDbContextOptionsExtensions.EnsureUtf8DatabaseAsync(app.Configuration.GetConnectionString("MySql")!);
+    using (var scope = app.Services.CreateScope())
+        await scope.ServiceProvider.GetRequiredService<URGuruDbContext>().Database.MigrateAsync();
+    app.Logger.LogInformation("MySQL database is up to date.");
+    if (app.Environment.IsDevelopment())
+    {
+        // First run on an empty database: bring over the old in-memory dev data if its JSON file exists,
+        // otherwise create the sample accounts. Later runs keep whatever is in MySQL.
+        using var scope = app.Services.CreateScope();
+        if (!await scope.ServiceProvider.GetRequiredService<URGuruDbContext>().Users.AnyAsync())
+        {
+            var jsonPath = builder.Configuration["Database:SnapshotPath"] is { Length: > 0 } configured
+                ? configured : Path.Combine(app.Environment.ContentRootPath, "artifacts", "dev-database.json");
+            var import = new DevelopmentSnapshot(app.Services, app.Services.GetRequiredService<ILogger<DevelopmentSnapshot>>(), jsonPath);
+            if (!await import.LoadAsync()) await DevelopmentSeed.RunAsync(app.Services, app.Logger);
+        }
+        await DevelopmentSeed.EnsureReferenceDataAsync(app.Services, app.Logger);
+        if (app.Configuration.GetValue("Database:SeedDemoData", true))
+            await DemoDataSeed.RunAsync(app.Services, app.Logger); // once; skipped when already present
+    }
+}
+else if (useInMemoryDatabase)
 {
     var snapshot = app.Services.GetRequiredService<DevelopmentSnapshot>();
     // Restore previous test data; only seed sample data when there is no saved file yet.
@@ -486,7 +547,7 @@ app.MapGuardianEndpoints();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
-    app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "UR GURU v1"));
+    app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/admin-mvp13.json", "UR GURU · Admin MVP-13"));
     app.MapGet("/_dev/modules", (IEnumerable<ModuleInfo> modules) =>
         Results.Ok(modules.OrderBy(m => m.Name)))
         .ExcludeFromDescription();

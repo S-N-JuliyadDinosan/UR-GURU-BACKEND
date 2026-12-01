@@ -9,7 +9,9 @@
       "applicationUrl": "http://localhost:5080;https://localhost:7080",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
-        "DOTNET_ENVIRONMENT": "Development"
+        "DOTNET_ENVIRONMENT": "Development",
+        "Database__Provider": "MySql",
+        "ConnectionStrings__MySql": "Server=localhost;Port=3306;Database=urguru;User=root;Password=;"
       }
     }
   }
