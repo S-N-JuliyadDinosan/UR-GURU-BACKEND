@@ -567,6 +567,7 @@ public sealed class TeacherIdentityDocumentUploadTests
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Production");
+            builder.UseSetting("AdminBootstrap:SkipStartupBootstrap", "true");
             builder.ConfigureLogging(l => l.ClearProviders());
             builder.UseSetting("Jwt:Key", "A_VERY_STRONG_PRODUCTION_SECRET_KEY_1234567890_EXCEEDS_32_CHARS!");
             builder.UseSetting("Otp:Secret", "A_DISTINCT_STRONG_PRODUCTION_OTP_SECRET_1234567890_EXCEEDS_32_CHARS!");
