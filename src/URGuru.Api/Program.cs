@@ -148,6 +148,7 @@ builder.Services.AddScoped<CommunityLiveUpdates>();
 builder.Services.AddScoped<NotificationService>();
 builder.Services.AddScoped<URGuru.Api.Support.SupportService>();
 builder.Services.AddScoped<XactSourceService>();
+builder.Services.AddScoped<XactTeacherService>();
 builder.Services.Configure<ExamMunnodiOptions>(builder.Configuration.GetSection(ExamMunnodiOptions.SectionName));
 builder.Services.AddHttpClient<IExamMunnodiClient, ExamMunnodiClient>();
 builder.Services.AddSignalR(options =>
@@ -458,6 +459,7 @@ app.MapCommunityEndpoints();
 app.MapNotificationEndpoints();
 URGuru.Api.Support.SupportEndpoints.MapSupportEndpoints(app);
 app.MapXactSourceEndpoints();
+app.MapXactTeacherEndpoints();
 app.MapHub<CommunityHub>(CommunityHub.Route, options =>
     options.CloseOnAuthenticationExpiration = true);
 app.MapLiveSessionEndpoints();
