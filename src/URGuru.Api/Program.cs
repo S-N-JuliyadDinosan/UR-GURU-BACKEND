@@ -18,7 +18,9 @@ using URGuru.Api.Demos;
 using URGuru.Api.Resources;
 using URGuru.Api.Community;
 using URGuru.Api.Notifications;
+using URGuru.Api.Xact;
 using URGuru.Integrations.Abstractions;
+using URGuru.Integrations.ExamMunnodi;
 using URGuru.Integrations.ObjectStorage;
 using URGuru.Modules.Profiles.Domain;
 using URGuru.BuildingBlocks.Core;
@@ -136,6 +138,10 @@ builder.Services.AddScoped<ClassService>();
 builder.Services.AddScoped<CommunityService>();
 builder.Services.AddScoped<CommunityLiveUpdates>();
 builder.Services.AddScoped<NotificationService>();
+builder.Services.AddScoped<URGuru.Api.Support.SupportService>();
+builder.Services.AddScoped<XactSourceService>();
+builder.Services.Configure<ExamMunnodiOptions>(builder.Configuration.GetSection(ExamMunnodiOptions.SectionName));
+builder.Services.AddHttpClient<IExamMunnodiClient, ExamMunnodiClient>();
 builder.Services.AddSignalR(options =>
 {
     options.MaximumReceiveMessageSize = 4096;
@@ -422,6 +428,8 @@ app.MapDemoEndpoints();
 app.MapResourceEndpoints();
 app.MapCommunityEndpoints();
 app.MapNotificationEndpoints();
+URGuru.Api.Support.SupportEndpoints.MapSupportEndpoints(app);
+app.MapXactSourceEndpoints();
 app.MapHub<CommunityHub>(CommunityHub.Route, options =>
     options.CloseOnAuthenticationExpiration = true);
 
