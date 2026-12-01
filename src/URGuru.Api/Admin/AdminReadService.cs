@@ -17,7 +17,6 @@ public sealed class AdminReadService(
     URGuruDbContext db,
     UserManager<ApplicationUser> userManager,
     IPrivateStorageProvider storage,
-    IHostEnvironment environment,
     IClock clock)
 {
     public async Task<IResult> ListTeachersAsync(

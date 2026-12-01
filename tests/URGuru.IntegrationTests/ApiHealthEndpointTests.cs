@@ -13,7 +13,10 @@ public sealed class ApiHealthEndpointTests : IClassFixture<WebApplicationFactory
     public ApiHealthEndpointTests(WebApplicationFactory<Program> factory)
     {
         _client = factory.WithWebHostBuilder(builder =>
-            builder.ConfigureLogging(logging => logging.ClearProviders())).CreateClient();
+        {
+            builder.UseSetting("AdminBootstrap:SkipStartupBootstrap", "true");
+            builder.ConfigureLogging(logging => logging.ClearProviders());
+        }).CreateClient();
     }
 
     [Fact]

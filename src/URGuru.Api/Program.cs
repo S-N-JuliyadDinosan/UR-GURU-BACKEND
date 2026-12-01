@@ -138,6 +138,9 @@ builder.Services.AddScoped<TeacherFinalReviewService>();
 builder.Services.AddScoped<ClassService>();
 builder.Services.AddScoped<AdminService>();
 builder.Services.AddScoped<AdminReadService>();
+builder.Services.AddSingleton(
+    builder.Configuration.GetSection(AdminBootstrapOptions.SectionName).Get<AdminBootstrapOptions>() ?? new AdminBootstrapOptions());
+builder.Services.AddScoped<AdminBootstrapService>();
 builder.Services.AddScoped<CommunityService>();
 builder.Services.AddScoped<CommunityLiveUpdates>();
 builder.Services.AddScoped<NotificationService>();
@@ -459,6 +462,18 @@ if (app.Environment.IsDevelopment())
     app.MapGet("/_dev/modules", (IEnumerable<ModuleInfo> modules) =>
         Results.Ok(modules.OrderBy(m => m.Name)))
         .ExcludeFromDescription();
+}
+
+if (AdminCliRunner.IsAdminCommand(args))
+{
+    Environment.ExitCode = await AdminCliRunner.RunAsync(app.Services, args);
+    return;
+}
+
+using (var bootstrapScope = app.Services.CreateScope())
+{
+    var bootstrap = bootstrapScope.ServiceProvider.GetRequiredService<AdminBootstrapService>();
+    await bootstrap.EnsureInitialAdminOnStartupAsync();
 }
 
 app.Run();
