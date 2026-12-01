@@ -9,7 +9,8 @@ public sealed class IdentityEntityConfigurations :
     IEntityTypeConfiguration<ApplicationUser>,
     IEntityTypeConfiguration<ApplicationRole>,
     IEntityTypeConfiguration<UserSession>,
-    IEntityTypeConfiguration<EmailVerificationOtp>
+    IEntityTypeConfiguration<EmailVerificationOtp>,
+    IEntityTypeConfiguration<AdminBootstrapState>
 {
     public void Configure(EntityTypeBuilder<ApplicationUser> builder)
     {
@@ -55,5 +56,15 @@ public sealed class IdentityEntityConfigurations :
 
         builder.HasIndex(o => new { o.UserId, o.Purpose, o.CreatedAtUtc });
         builder.HasIndex(o => o.ExpiresAtUtc);
+    }
+
+    public void Configure(EntityTypeBuilder<AdminBootstrapState> builder)
+    {
+        builder.ToTable("AdminBootstrapStates", "identity");
+        builder.HasKey(s => s.Id);
+        builder.Property(s => s.Id).ValueGeneratedNever();
+        builder.Property(s => s.IsCompleted).IsRequired();
+        builder.Property(s => s.CompletionSource).HasMaxLength(100).IsRequired();
+        builder.Property(s => s.RowVersion).IsRowVersion();
     }
 }

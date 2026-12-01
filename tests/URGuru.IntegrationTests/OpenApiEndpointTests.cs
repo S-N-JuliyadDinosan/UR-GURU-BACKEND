@@ -16,6 +16,7 @@ public sealed class OpenApiEndpointTests : IClassFixture<WebApplicationFactory<P
         _client = factory.WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
+            builder.UseSetting("AdminBootstrap:SkipStartupBootstrap", "true");
             builder.ConfigureLogging(logging => logging.ClearProviders());
         }).CreateClient();
     }
