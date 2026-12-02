@@ -213,9 +213,27 @@ namespace URGuru.Api.Persistence.Migrations
                     b.Property<int>("IncorrectCount")
                         .HasColumnType("int");
 
+                    b.Property<decimal>("MaxScore")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("decimal(8,2)");
+
+                    b.Property<string>("PolicyVersionSnapshot")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<decimal?>("Score")
-                        .HasPrecision(5, 2)
-                        .HasColumnType("decimal(5,2)");
+                        .HasPrecision(8, 2)
+                        .HasColumnType("decimal(8,2)");
+
+                    b.Property<string>("ScoringSummaryJson")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTimeOffset>("StartedAtUtc")
                         .HasColumnType("datetimeoffset");
@@ -261,12 +279,19 @@ namespace URGuru.Api.Persistence.Migrations
                     b.Property<bool?>("IsCorrect")
                         .HasColumnType("bit");
 
+                    b.Property<long>("LastClientSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("LastIdempotencyKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<DateTimeOffset>("SavedAtUtc")
                         .HasColumnType("datetimeoffset");
 
                     b.Property<string>("SelectedOption")
-                        .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.HasKey("Id");
 
@@ -284,6 +309,13 @@ namespace URGuru.Api.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("AllowDifficultyFilter")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("ClientRequestId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("datetimeoffset");
 
@@ -295,15 +327,57 @@ namespace URGuru.Api.Persistence.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<int>("GracePeriodSeconds")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsTimed")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal>("MarksPerCorrect")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("decimal(6,2)");
+
+                    b.Property<decimal>("MaxScore")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("decimal(8,2)");
+
                     b.Property<string>("Medium")
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<decimal>("NegativeMarksPerIncorrect")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("decimal(6,2)");
+
+                    b.Property<Guid?>("OwnerStudentId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid?>("OwnerTeacherId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<int>("QuestionCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RequestedDifficulty")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("RevealPolicy")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<string>("ScoringPolicyVersion")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("SourcePaperId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int?>("SourcePaperYear")
                         .HasColumnType("int");
 
                     b.Property<string>("Status")
@@ -323,6 +397,10 @@ namespace URGuru.Api.Persistence.Migrations
 
                     b.HasIndex("OwnerTeacherId");
 
+                    b.HasIndex("OwnerStudentId", "ClientRequestId")
+                        .IsUnique()
+                        .HasFilter("[OwnerStudentId] IS NOT NULL AND [ClientRequestId] IS NOT NULL");
+
                     b.HasIndex("SubjectId", "Status");
 
                     b.ToTable("XactExams", "xact", t =>
@@ -339,6 +417,23 @@ namespace URGuru.Api.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("AnswerKeyVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("AnswerKeyVersionId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("CorrectOptionIdSnapshot")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Difficulty")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
                     b.Property<Guid>("ExamId")
                         .HasColumnType("uniqueidentifier");
 
@@ -350,6 +445,10 @@ namespace URGuru.Api.Persistence.Migrations
                     b.Property<Guid>("ExternalQuestionSourceId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("OptionsJsonSnapshot")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("PermittedSnapshotReference")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
@@ -357,9 +456,45 @@ namespace URGuru.Api.Persistence.Migrations
                     b.Property<int>("Position")
                         .HasColumnType("int");
 
+                    b.Property<string>("SourceAttribution")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<int?>("SourcePaperYear")
+                        .HasColumnType("int");
+
+                    b.Property<string>("StemSnapshot")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("TopicId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("TopicName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("TranslationId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("TranslationVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("WrittenExplanationSnapshot")
+                        .HasColumnType("nvarchar(max)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ExternalQuestionSourceId");
+
+                    b.HasIndex("ExamId", "ExternalQuestionId")
+                        .IsUnique();
 
                     b.HasIndex("ExamId", "Position")
                         .IsUnique();
@@ -2718,6 +2853,249 @@ namespace URGuru.Api.Persistence.Migrations
                     b.ToTable("ExternalQuestionSources", "xact");
                 });
 
+            modelBuilder.Entity("URGuru.Modules.QuestionBank.Domain.XactAnswerKeyVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AnswerKeyCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("ApprovalStatus")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTimeOffset?>("ApprovedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ApprovedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("CorrectOptionId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ExplanationVideoReference")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("QuestionTranslationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("int");
+
+                    b.Property<string>("WrittenExplanation")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QuestionTranslationId", "VersionNumber")
+                        .IsUnique();
+
+                    b.HasIndex("QuestionTranslationId", "ApprovalStatus", "IsActive");
+
+                    b.ToTable("XactAnswerKeyVersions", "xact");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.QuestionBank.Domain.XactPastPaper", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Attribution")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("ExpectedQuestionCount")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("ExternalQuestionSourceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Medium")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("PaperCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("RightsReference")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("RightsStatus")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<Guid>("SubjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExternalQuestionSourceId", "PaperCode")
+                        .IsUnique();
+
+                    b.HasIndex("SubjectId", "Year", "Medium", "RightsStatus");
+
+                    b.ToTable("XactPastPapers", "xact");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.QuestionBank.Domain.XactQuestionConcept", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Attribution")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("CanonicalQuestionKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Difficulty")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<Guid>("ExternalQuestionSourceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid?>("PastPaperId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("RightsStatus")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int?>("SourcePaperYear")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("SubjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("TopicId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("TopicName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PastPaperId");
+
+                    b.HasIndex("ExternalQuestionSourceId", "CanonicalQuestionKey")
+                        .IsUnique();
+
+                    b.HasIndex("SubjectId", "TopicId", "RightsStatus", "IsActive");
+
+                    b.ToTable("XactQuestionConcepts", "xact");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.QuestionBank.Domain.XactQuestionTranslation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ApprovalStatus")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTimeOffset?>("ApprovedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ApprovedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Medium")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("OptionsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("QuestionConceptId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Stem")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("TranslationKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Medium", "ApprovalStatus", "IsActive");
+
+                    b.HasIndex("QuestionConceptId", "Medium", "VersionNumber")
+                        .IsUnique();
+
+                    b.ToTable("XactQuestionTranslations", "xact");
+                });
+
             modelBuilder.Entity("URGuru.Modules.Safeguarding.Domain.SupportCase", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2942,6 +3320,11 @@ namespace URGuru.Api.Persistence.Migrations
 
             modelBuilder.Entity("URGuru.Modules.Assessment.Domain.XactExam", b =>
                 {
+                    b.HasOne("URGuru.Modules.Profiles.Domain.StudentProfile", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerStudentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("URGuru.Modules.Profiles.Domain.TeacherProfile", null)
                         .WithMany()
                         .HasForeignKey("OwnerTeacherId")
@@ -3565,6 +3948,69 @@ namespace URGuru.Api.Persistence.Migrations
                     b.Navigation("TeacherProfile");
                 });
 
+            modelBuilder.Entity("URGuru.Modules.QuestionBank.Domain.XactAnswerKeyVersion", b =>
+                {
+                    b.HasOne("URGuru.Modules.QuestionBank.Domain.XactQuestionTranslation", "QuestionTranslation")
+                        .WithMany("AnswerKeys")
+                        .HasForeignKey("QuestionTranslationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("QuestionTranslation");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.QuestionBank.Domain.XactPastPaper", b =>
+                {
+                    b.HasOne("URGuru.Modules.QuestionBank.Domain.ExternalQuestionSource", "Source")
+                        .WithMany("PastPapers")
+                        .HasForeignKey("ExternalQuestionSourceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("URGuru.Modules.Catalog.Domain.Subject", null)
+                        .WithMany()
+                        .HasForeignKey("SubjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Source");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.QuestionBank.Domain.XactQuestionConcept", b =>
+                {
+                    b.HasOne("URGuru.Modules.QuestionBank.Domain.ExternalQuestionSource", "Source")
+                        .WithMany("Concepts")
+                        .HasForeignKey("ExternalQuestionSourceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("URGuru.Modules.QuestionBank.Domain.XactPastPaper", "PastPaper")
+                        .WithMany("Concepts")
+                        .HasForeignKey("PastPaperId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("URGuru.Modules.Catalog.Domain.Subject", null)
+                        .WithMany()
+                        .HasForeignKey("SubjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("PastPaper");
+
+                    b.Navigation("Source");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.QuestionBank.Domain.XactQuestionTranslation", b =>
+                {
+                    b.HasOne("URGuru.Modules.QuestionBank.Domain.XactQuestionConcept", "QuestionConcept")
+                        .WithMany("Translations")
+                        .HasForeignKey("QuestionConceptId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("QuestionConcept");
+                });
+
             modelBuilder.Entity("URGuru.Modules.Safeguarding.Domain.SupportCase", b =>
                 {
                     b.HasOne("URGuru.Modules.Identity.Domain.ApplicationUser", null)
@@ -3691,6 +4137,28 @@ namespace URGuru.Api.Persistence.Migrations
                     b.Navigation("IdentityDocuments");
 
                     b.Navigation("VerificationReviews");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.QuestionBank.Domain.ExternalQuestionSource", b =>
+                {
+                    b.Navigation("Concepts");
+
+                    b.Navigation("PastPapers");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.QuestionBank.Domain.XactPastPaper", b =>
+                {
+                    b.Navigation("Concepts");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.QuestionBank.Domain.XactQuestionConcept", b =>
+                {
+                    b.Navigation("Translations");
+                });
+
+            modelBuilder.Entity("URGuru.Modules.QuestionBank.Domain.XactQuestionTranslation", b =>
+                {
+                    b.Navigation("AnswerKeys");
                 });
 
             modelBuilder.Entity("URGuru.Modules.Safeguarding.Domain.SupportCase", b =>
