@@ -1,208 +1,269 @@
-using System;
-using System.Collections.Generic;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using URGuru.Api.Persistence;
 using URGuru.Api.Xact;
-using URGuru.Modules.Catalog.Domain;
+using URGuru.BuildingBlocks.Security;
 using URGuru.Modules.Identity.Domain;
+using URGuru.Modules.QuestionBank.Domain;
 using Xunit;
 
 namespace URGuru.IntegrationTests;
 
 public sealed class XactSourceTests
 {
-    private static readonly Guid BioStreamId = Guid.Parse("44444444-4444-4444-4444-444444444444");
-    private static readonly Guid BiologyId = Guid.Parse("66666666-6666-6666-6666-666666666661");
-    private static readonly Guid ChemistryId = Guid.Parse("66666666-6666-6666-6666-666666666662");
-
-    private static async Task SeedCurriculumAsync(AuthFlowTests.AuthHost host)
-    {
-        using var scope = host.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<URGuruDbContext>();
-
-        var syllabus = await db.SyllabusVersions.FirstOrDefaultAsync(s => s.SubjectId == BiologyId);
-        if (syllabus == null)
-        {
-            syllabus = new SyllabusVersion
-            {
-                Id = Guid.NewGuid(),
-                SubjectId = BiologyId,
-                VersionName = "2019 Revised Biology Syllabus",
-                EffectiveYear = 2019,
-                IsCurrent = true
-            };
-            db.SyllabusVersions.Add(syllabus);
-            db.Topics.AddRange(
-                new Topic { Id = Guid.NewGuid(), SyllabusVersionId = syllabus.Id, Name = "Cell Biology", UnitNumber = 1, OrderIndex = 1 },
-                new Topic { Id = Guid.NewGuid(), SyllabusVersionId = syllabus.Id, Name = "Genetics & Evolution", UnitNumber = 2, OrderIndex = 2 }
-            );
-            await db.SaveChangesAsync();
-        }
-    }
-
-    private static async Task<string> RegisterAndLoginAsync(HttpClient client, AuthFlowTests.AuthHost host, string email, string role = UserRoles.Student)
-    {
-        await AuthFlowTests.RegisterAndVerify(client, host, email);
-
-        if (role != UserRoles.Student)
-        {
-            using var scope = host.Services.CreateScope();
-            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-            var user = await userManager.FindByEmailAsync(email);
-            if (user != null && !await userManager.IsInRoleAsync(user, role))
-            {
-                await userManager.AddToRoleAsync(user, role);
-            }
-        }
-
-        var loginRes = await AuthFlowTests.Login(client, email, "Valid!Pass123");
-        return loginRes.AccessToken;
-    }
+    internal static readonly Guid BioSubjectId = Guid.Parse("66666666-6666-6666-6666-666666666661");
+    internal static readonly Guid ChemSubjectId = Guid.Parse("66666666-6666-6666-6666-666666666662");
 
     [Fact]
-    public async Task Xact_endpoints_require_authentication()
+    public async Task Unapproved_or_unseeded_catalog_fails_closed_without_fabricating_papers_topics_or_samples()
     {
         using var host = new AuthFlowTests.AuthHost();
         using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
 
-        // Unauthenticated calls must return 401
-        var papersRes = await client.GetAsync("/api/v1/xact/catalog/papers");
-        Assert.Equal(HttpStatusCode.Unauthorized, papersRes.StatusCode);
+        await AuthFlowTests.RegisterAndVerify(client, host, "xact.student@example.test");
+        var tokens = await AuthFlowTests.Login(client, "xact.student@example.test", "Valid!Pass123");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
 
-        var topicsRes = await client.GetAsync("/api/v1/xact/catalog/topics");
-        Assert.Equal(HttpStatusCode.Unauthorized, topicsRes.StatusCode);
+        var papersResp = await client.GetAsync("/api/v1/xact/catalog/papers");
+        Assert.Equal(HttpStatusCode.OK, papersResp.StatusCode);
+        var papers = await papersResp.Content.ReadFromJsonAsync<List<XactPaperSummary>>();
+        Assert.NotNull(papers);
+        Assert.Empty(papers);
 
-        var questionsRes = await client.GetAsync("/api/v1/xact/catalog/questions?topicId=TOPIC-BIO-01");
-        Assert.Equal(HttpStatusCode.Unauthorized, questionsRes.StatusCode);
+        var topicsResp = await client.GetAsync("/api/v1/xact/catalog/topics");
+        Assert.Equal(HttpStatusCode.OK, topicsResp.StatusCode);
+        var topics = await topicsResp.Content.ReadFromJsonAsync<List<XactTopicSummary>>();
+        Assert.NotNull(topics);
+        Assert.Empty(topics);
 
-        var statusRes = await client.GetAsync("/api/v1/xact/catalog/status");
-        Assert.Equal(HttpStatusCode.Unauthorized, statusRes.StatusCode);
+        var qResp = await client.GetAsync("/api/v1/xact/catalog/questions?topicId=TOPIC-BIO-01&medium=English");
+        Assert.Equal(HttpStatusCode.OK, qResp.StatusCode);
+        var questions = await qResp.Content.ReadFromJsonAsync<List<XactQuestionPreview>>();
+        Assert.NotNull(questions);
+        Assert.Empty(questions);
+
+        var badQResp = await client.GetAsync("/api/v1/xact/catalog/questions?topicId=TOPIC-BIO-01");
+        Assert.Equal(HttpStatusCode.BadRequest, badQResp.StatusCode);
     }
 
     [Fact]
-    public async Task Status_endpoint_requires_admin_role()
+    public async Task Approved_source_catalog_returns_exact_medium_papers_topics_and_sanitized_previews()
     {
         using var host = new AuthFlowTests.AuthHost();
         using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
 
-        // Student token should be forbidden (403)
-        var studentToken = await RegisterAndLoginAsync(client, host, "xact-student@example.test", UserRoles.Student);
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", studentToken);
+        await AuthFlowTests.RegisterAndVerify(client, host, "xact.approved@example.test");
+        await SeedApprovedBiologyCatalogAsync(host.Services, "English");
 
-        var forbiddenRes = await client.GetAsync("/api/v1/xact/catalog/status");
-        Assert.Equal(HttpStatusCode.Forbidden, forbiddenRes.StatusCode);
+        var tokens = await AuthFlowTests.Login(client, "xact.approved@example.test", "Valid!Pass123");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
 
-        // Admin token should succeed (200)
-        var adminToken = await RegisterAndLoginAsync(client, host, "xact-admin@example.test", UserRoles.Admin);
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+        // Matching English medium returns the approved paper & topic
+        var papers = await client.GetFromJsonAsync<List<XactPaperSummary>>("/api/v1/xact/catalog/papers?subject=BIO&medium=English");
+        Assert.NotNull(papers);
+        var paper = Assert.Single(papers);
+        Assert.Equal("BIO-2023-EN", paper.PaperCode);
+        Assert.Equal("Approved", paper.ContentRightsStatus);
+        Assert.Equal(2, paper.AvailableQuestions);
 
-        var okRes = await client.GetAsync("/api/v1/xact/catalog/status");
-        Assert.Equal(HttpStatusCode.OK, okRes.StatusCode);
+        // Opposite medium returns empty rather than silent fallback
+        var tamilPapers = await client.GetFromJsonAsync<List<XactPaperSummary>>("/api/v1/xact/catalog/papers?subject=BIO&medium=Tamil");
+        Assert.NotNull(tamilPapers);
+        Assert.Empty(tamilPapers);
 
-        var health = await okRes.Content.ReadFromJsonAsync<XactSourceHealth>();
+        var topics = await client.GetFromJsonAsync<List<XactTopicSummary>>("/api/v1/xact/catalog/topics?subject=BIO&medium=English");
+        Assert.NotNull(topics);
+        var topic = Assert.Single(topics);
+        Assert.Equal("BIO-CELL", topic.TopicId);
+        Assert.Equal(2, topic.AvailableQuestionCount);
+
+        var rawPreviewJson = await client.GetStringAsync("/api/v1/xact/catalog/questions?topicId=BIO-CELL&medium=English&limit=5");
+        Assert.DoesNotContain("CorrectOptionId", rawPreviewJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("WrittenExplanation", rawPreviewJson, StringComparison.OrdinalIgnoreCase);
+
+        var previews = await client.GetFromJsonAsync<List<XactQuestionPreview>>("/api/v1/xact/catalog/questions?topicId=BIO-CELL&medium=English&limit=5");
+        Assert.NotNull(previews);
+        Assert.Equal(2, previews.Count);
+        Assert.All(previews, q =>
+        {
+            Assert.Equal("English", q.Medium);
+            Assert.Equal("BIO-CELL", q.TopicId);
+            Assert.True(q.Options.Count >= 4);
+            Assert.DoesNotContain("Sample question stem", q.Stem, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    [Fact]
+    public async Task Source_status_requires_admin_role_and_reports_pending_review_by_default()
+    {
+        using var host = new AuthFlowTests.AuthHost();
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+
+        // Unauthenticated
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/xact/catalog/status")).StatusCode);
+
+        // Student forbidden
+        await AuthFlowTests.RegisterAndVerify(client, host, "xact.nonadmin@example.test");
+        var studentTokens = await AuthFlowTests.Login(client, "xact.nonadmin@example.test", "Valid!Pass123");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", studentTokens.AccessToken);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/xact/catalog/status")).StatusCode);
+
+        // Create Admin user and check status
+        var adminEmail = "xact.admin@example.test";
+        await CreateAdminUserAsync(host.Services, adminEmail, "Admin!Pass123");
+        var adminTokens = await AuthFlowTests.Login(client, adminEmail, "Admin!Pass123");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminTokens.AccessToken);
+
+        var statusResp = await client.GetAsync("/api/v1/xact/catalog/status");
+        Assert.Equal(HttpStatusCode.OK, statusResp.StatusCode);
+        var health = await statusResp.Content.ReadFromJsonAsync<XactSourceHealth>();
         Assert.NotNull(health);
         Assert.Equal("EXAM_MUNNODI", health.ProviderCode);
-        Assert.Equal("Exam Munnodi External Question Provider", health.DisplayName);
-        Assert.True(health.IsActive);
-        Assert.Equal("ReferenceOnly", health.AllowedCachingPolicy);
-        Assert.NotNull(health.ServiceStatus);
+        Assert.Equal("PendingReview", health.PermissionStatus);
+        Assert.False(health.IsExternalServiceReachable);
+        Assert.Equal("Unconfigured", health.ServiceStatus);
     }
 
-    [Fact]
-    public async Task Papers_endpoint_lists_five_year_papers_with_filters()
+    internal static async Task<Guid> CreateAdminUserAsync(IServiceProvider services, string email, string password)
     {
-        using var host = new AuthFlowTests.AuthHost();
-        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
-
-        var token = await RegisterAndLoginAsync(client, host, "student-papers@example.test", UserRoles.Student);
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-
-        // Get all papers
-        var res = await client.GetAsync("/api/v1/xact/catalog/papers");
-        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
-
-        var papers = await res.Content.ReadFromJsonAsync<List<XactPaperSummary>>();
-        Assert.NotNull(papers);
-        Assert.NotEmpty(papers);
-
-        // Filter by subject and year
-        var filteredRes = await client.GetAsync("/api/v1/xact/catalog/papers?subject=BIO&year=2024&medium=Tamil");
-        Assert.Equal(HttpStatusCode.OK, filteredRes.StatusCode);
-
-        var filteredPapers = await filteredRes.Content.ReadFromJsonAsync<List<XactPaperSummary>>();
-        Assert.NotNull(filteredPapers);
-        Assert.Single(filteredPapers);
-
-        var paper = filteredPapers[0];
-        Assert.Equal("BIO", paper.SubjectCode);
-        Assert.Equal(2024, paper.Year);
-        Assert.Equal("Tamil", paper.Medium);
-        Assert.Equal("EXAM_MUNNODI", paper.SourceProvider);
-        Assert.Equal("Approved", paper.ContentRightsStatus);
-        Assert.Equal(50, paper.TotalQuestions);
-    }
-
-    [Fact]
-    public async Task Topics_endpoint_exposes_metadata_and_question_counts()
-    {
-        using var host = new AuthFlowTests.AuthHost();
-        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
-        await CurriculumTests.Seed(host);
-
-        var token = await RegisterAndLoginAsync(client, host, "student-topics@example.test", UserRoles.Student);
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-
-        var res = await client.GetAsync("/api/v1/xact/catalog/topics?subject=Biology");
-        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
-
-        var topics = await res.Content.ReadFromJsonAsync<List<XactTopicSummary>>();
-        Assert.NotNull(topics);
-        Assert.NotEmpty(topics);
-
-        foreach (var t in topics)
+        using var scope = services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = new ApplicationUser
         {
-            Assert.Equal("BIO", t.SubjectCode);
-            Assert.True(t.AvailableQuestionCount > 0);
-            Assert.Equal("EXAM_MUNNODI", t.SourceProvider);
-        }
+            Id = Guid.NewGuid(),
+            Email = email,
+            UserName = email,
+            FullName = "XACT Platform Admin",
+            EmailConfirmed = true,
+            IsActive = true
+        };
+        Assert.True((await users.CreateAsync(user, password)).Succeeded);
+        Assert.True((await users.AddToRoleAsync(user, UserRoles.Admin)).Succeeded);
+        return user.Id;
     }
 
-    [Fact]
-    public async Task Questions_endpoint_validates_topic_and_protects_answers()
+    internal static async Task<(ExternalQuestionSource Source, XactPastPaper Paper)> SeedApprovedBiologyCatalogAsync(
+        IServiceProvider services,
+        string medium,
+        int questionCount = 2,
+        string topicId = "BIO-CELL",
+        string topicName = "Cell Biology",
+        string keyPrefix = "FIXTURE-BIO")
     {
-        using var host = new AuthFlowTests.AuthHost();
-        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        using var scope = services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<URGuruDbContext>();
 
-        var token = await RegisterAndLoginAsync(client, host, "student-questions@example.test", UserRoles.Student);
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-
-        // Missing topicId returns 400 Bad Request
-        var badRes = await client.GetAsync("/api/v1/xact/catalog/questions");
-        Assert.Equal(HttpStatusCode.BadRequest, badRes.StatusCode);
-
-        // Valid topicId returns normalized question previews
-        var okRes = await client.GetAsync("/api/v1/xact/catalog/questions?topicId=TOPIC-BIO-01&limit=5");
-        Assert.Equal(HttpStatusCode.OK, okRes.StatusCode);
-
-        var questions = await okRes.Content.ReadFromJsonAsync<List<XactQuestionPreview>>();
-        Assert.NotNull(questions);
-        Assert.Equal(5, questions.Count);
-
-        foreach (var q in questions)
+        var source = await db.ExternalQuestionSources.FirstOrDefaultAsync(s => s.ProviderCode == "EXAM_MUNNODI");
+        if (source is null)
         {
-            Assert.StartsWith("EM-Q-TOPIC-BIO-01-", q.QuestionId);
-            Assert.NotEmpty(q.Stem);
-            Assert.Equal(5, q.Options.Count);
-            Assert.Equal(5, q.OptionCount);
-            Assert.True(q.HasExplanationAvailable);
-            Assert.Equal("EXAM_MUNNODI", q.SourceProvider);
+            source = new ExternalQuestionSource
+            {
+                Id = Guid.NewGuid(),
+                ProviderCode = "EXAM_MUNNODI",
+                DisplayName = "Exam Munnodi (Synthetic Fixture)",
+                IsActive = true,
+                PermissionStatus = "Approved",
+                PermissionReference = "FIXTURE-RIGHTS-001",
+                PermissionReviewedAtUtc = DateTimeOffset.UtcNow,
+                AllowedCachingPolicy = "SnapshotAllowed"
+            };
+            db.ExternalQuestionSources.Add(source);
         }
+        else
+        {
+            source.IsActive = true;
+            source.PermissionStatus = "Approved";
+            source.PermissionReference = "FIXTURE-RIGHTS-001";
+            source.PermissionReviewedAtUtc = DateTimeOffset.UtcNow;
+            source.AllowedCachingPolicy = "SnapshotAllowed";
+        }
+
+        var shortMed = medium.Length >= 2 ? medium[..2].ToUpperInvariant() : medium.ToUpperInvariant();
+        var paper = new XactPastPaper
+        {
+            Id = Guid.NewGuid(),
+            ExternalQuestionSourceId = source.Id,
+            PaperCode = $"BIO-2023-{shortMed}-{Guid.NewGuid().ToString("N")[..6]}",
+            Title = $"G.C.E. A/L Biology 2023 ({medium})",
+            SubjectId = BioSubjectId,
+            Year = 2023,
+            Medium = medium,
+            ExpectedQuestionCount = questionCount,
+            RightsStatus = "Approved",
+            RightsReference = "PAPER-RIGHTS-2023",
+            Attribution = "NIE / Fixture Synthetic Past Paper",
+            IsActive = true
+        };
+        if (medium == "English" && !await db.XactPastPapers.AnyAsync(p => p.PaperCode == "BIO-2023-EN"))
+        {
+            paper.PaperCode = "BIO-2023-EN";
+        }
+
+        db.XactPastPapers.Add(paper);
+
+        for (var i = 1; i <= questionCount; i++)
+        {
+            var concept = new XactQuestionConcept
+            {
+                Id = Guid.NewGuid(),
+                ExternalQuestionSourceId = source.Id,
+                PastPaperId = paper.Id,
+                CanonicalQuestionKey = $"{keyPrefix}-{medium}-{i:000}-{Guid.NewGuid().ToString("N")[..4]}",
+                SubjectId = BioSubjectId,
+                TopicId = topicId,
+                TopicName = topicName,
+                SourcePaperYear = 2023,
+                Difficulty = i % 2 == 1 ? "Medium" : "Hard",
+                RightsStatus = "Approved",
+                Attribution = "NIE / Fixture Synthetic Past Paper",
+                IsActive = true
+            };
+            db.XactQuestionConcepts.Add(concept);
+
+            var translation = new XactQuestionTranslation
+            {
+                Id = Guid.NewGuid(),
+                QuestionConceptId = concept.Id,
+                TranslationKey = $"TR-{concept.CanonicalQuestionKey}-V1",
+                VersionNumber = 1,
+                Medium = medium,
+                Stem = $"Which organelle synthesizes ATP in eukaryotic cells ({medium} Q{i})?",
+                OptionsJson = System.Text.Json.JsonSerializer.Serialize(new[]
+                {
+                    new XactOptionDto("opt-a", "Golgi apparatus"),
+                    new XactOptionDto("opt-b", "Mitochondrion"),
+                    new XactOptionDto("opt-c", "Lysosome"),
+                    new XactOptionDto("opt-d", "Peroxisome")
+                }),
+                ApprovalStatus = "Approved",
+                ApprovedBy = "academic-lead@urguru.test",
+                ApprovedAtUtc = DateTimeOffset.UtcNow,
+                IsActive = true
+            };
+            db.XactQuestionTranslations.Add(translation);
+
+            var answerKey = new XactAnswerKeyVersion
+            {
+                Id = Guid.NewGuid(),
+                QuestionTranslationId = translation.Id,
+                AnswerKeyCode = $"AK-{translation.TranslationKey}-V1",
+                VersionNumber = 1,
+                CorrectOptionId = "opt-b",
+                WrittenExplanation = $"Mitochondria perform oxidative phosphorylation (Q{i}).",
+                ApprovalStatus = "Approved",
+                ApprovedBy = "academic-lead@urguru.test",
+                ApprovedAtUtc = DateTimeOffset.UtcNow,
+                IsActive = true
+            };
+            db.XactAnswerKeyVersions.Add(answerKey);
+        }
+
+        await db.SaveChangesAsync();
+        return (source, paper);
     }
 }

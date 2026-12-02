@@ -4,13 +4,15 @@ using System.Collections.Generic;
 namespace URGuru.Api.Xact;
 
 public sealed record XactPaperSummary(
-    string PaperId,
+    Guid PaperId,
+    string PaperCode,
     string Title,
+    Guid SubjectId,
     string SubjectCode,
     string SubjectName,
     int Year,
     string Medium,
-    int TotalQuestions,
+    int AvailableQuestions,
     string SourceProvider,
     string Attribution,
     string ContentRightsStatus
@@ -19,22 +21,30 @@ public sealed record XactPaperSummary(
 public sealed record XactTopicSummary(
     string TopicId,
     string Name,
+    Guid SubjectId,
     string SubjectCode,
     string SubjectName,
-    int? UnitNumber,
+    string Medium,
     int AvailableQuestionCount,
     string SourceProvider
+);
+
+public sealed record XactQuestionPreviewOption(
+    string OptionId,
+    string Text
 );
 
 public sealed record XactQuestionPreview(
     string QuestionId,
     string TopicId,
     string TopicName,
+    string Medium,
     string Stem,
-    IReadOnlyList<string> Options,
+    IReadOnlyList<XactQuestionPreviewOption> Options,
     int OptionCount,
-    string SourcePaperYear,
+    int? SourcePaperYear,
     string SourceProvider,
+    string Attribution,
     bool HasExplanationAvailable
 );
 
