@@ -191,14 +191,6 @@ public sealed record XactAttemptHistoryItemResponse(
     DateTimeOffset? SubmittedAtUtc
 );
 
-public sealed record XactPagedResult<T>(
-    IReadOnlyList<T> Items,
-    int Page,
-    int PageSize,
-    int TotalCount,
-    int TotalPages
-);
-
 public sealed record XactAvailabilitySubjectDto(
     Guid SubjectId,
     string Code,

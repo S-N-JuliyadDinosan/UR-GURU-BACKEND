@@ -248,6 +248,8 @@ public sealed class XactSourceService
                 Attribution: t.QuestionConcept.Attribution,
                 HasExplanationAvailable: hasExp));
         }
+
+        return previews;
     }
 
     public const string DefaultProviderCode = "EXAM_MUNNODI";
