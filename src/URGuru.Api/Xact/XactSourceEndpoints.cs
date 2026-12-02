@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -23,7 +19,7 @@ public static class XactSourceEndpoints
             return await next(context);
         });
 
-        // MVP-09-001: List external past papers
+        // MVP-09-001: List approved past papers
         group.MapGet("/papers", async (
             string? subject,
             int? year,
@@ -37,45 +33,47 @@ public static class XactSourceEndpoints
         .RequireAuthorization(AuthorizationPolicies.ActiveUser)
         .Produces<IReadOnlyList<XactPaperSummary>>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status401Unauthorized)
-        .WithSummary("Browse last-five-year papers sourced from Exam Munnodi")
-        .WithDescription("Browse Sri Lankan G.C.E. A/L past papers (2021-2025) across eligible subjects and mediums.");
+        .WithSummary("Browse approved past papers sourced from verified question bank")
+        .WithDescription("Returns only past papers with approved source rights and verified medium-specific questions.");
 
         // MVP-09-002: List source topics
         group.MapGet("/topics", async (
             string? subject,
+            string? medium,
             XactSourceService service,
             CancellationToken ct) =>
         {
-            var topics = await service.GetTopicsAsync(subject, ct);
+            var topics = await service.GetTopicsAsync(subject, medium, ct);
             return Results.Ok(topics);
         })
         .RequireAuthorization(AuthorizationPolicies.ActiveUser)
         .Produces<IReadOnlyList<XactTopicSummary>>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status401Unauthorized)
-        .WithSummary("Expose provided subject/year/topic metadata")
-        .WithDescription("List available syllabus topics with question counts from the external question bank.");
+        .WithSummary("Expose approved subject/medium/topic metadata")
+        .WithDescription("Lists topics backed by verified approved questions and answer keys.");
 
         // MVP-09-003: Get eligible question previews
         group.MapGet("/questions", async (
             string? topicId,
+            string? medium,
             int? limit,
             XactSourceService service,
             CancellationToken ct) =>
         {
-            if (string.IsNullOrWhiteSpace(topicId))
+            if (string.IsNullOrWhiteSpace(topicId) || string.IsNullOrWhiteSpace(medium))
             {
-                return Results.BadRequest(new { error = "topicId query parameter is required." });
+                return Results.BadRequest(new { error = "Both topicId and medium query parameters are required." });
             }
 
-            var questions = await service.GetQuestionPreviewsAsync(topicId, limit, ct);
+            var questions = await service.GetQuestionPreviewsAsync(topicId, medium, limit, ct);
             return Results.Ok(questions);
         })
         .RequireAuthorization(AuthorizationPolicies.ActiveUser)
         .Produces<IReadOnlyList<XactQuestionPreview>>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status401Unauthorized)
-        .WithSummary("Normalize external questions; never leak answer keys pre-submit")
-        .WithDescription("Preview eligible questions for topic without exposing answer keys, correct options, or explanations.");
+        .WithSummary("Preview approved questions without exposing answer keys pre-submit")
+        .WithDescription("Returns approved questions for exact topic and medium without correct option IDs or explanations.");
 
         // MVP-09-004: Check source connectivity
         group.MapGet("/status", async (
@@ -90,7 +88,7 @@ public static class XactSourceEndpoints
         .Produces(StatusCodes.Status401Unauthorized)
         .Produces(StatusCodes.Status403Forbidden)
         .WithSummary("Check source connectivity and content rights health")
-        .WithDescription("Admin-only health check verifying Exam Munnodi integration status and content permission metadata.");
+        .WithDescription("Admin-only health check verifying external question source rights status and connectivity.");
 
         return app;
     }

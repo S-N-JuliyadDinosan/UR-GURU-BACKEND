@@ -1,20 +1,16 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using URGuru.Api.Persistence;
 using URGuru.Integrations.ExamMunnodi;
-using URGuru.Integrations.ExamMunnodi.Contracts;
 using URGuru.Modules.QuestionBank.Domain;
 
 namespace URGuru.Api.Xact;
 
 public sealed class XactSourceService
 {
+    private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
+
     private readonly URGuruDbContext _db;
     private readonly IExamMunnodiClient _examMunnodiClient;
     private readonly IOptions<ExamMunnodiOptions> _options;
@@ -38,177 +34,219 @@ public sealed class XactSourceService
         string? medium,
         CancellationToken ct = default)
     {
-        // 5-year past paper inventory: 2021 to 2025 as per BRD v6.2.2 & Exam Munnodi canonical scope
-        var activeSubjects = await _db.Subjects
-            .Where(s => s.IsActive)
+        // Only expose real past papers backed by an active, Approved ExternalQuestionSource
+        // and approved paper rights, with actual eligible question counts in that exact medium.
+        var approvedPapers = await _db.XactPastPapers
             .AsNoTracking()
+            .Where(p => p.IsActive &&
+                        p.RightsStatus == "Approved" &&
+                        p.Source.IsActive &&
+                        p.Source.PermissionStatus == "Approved")
+            .Include(p => p.Source)
             .ToListAsync(ct);
 
-        var papers = new List<XactPaperSummary>();
-        var years = new[] { 2021, 2022, 2023, 2024, 2025 };
-        var mediums = new[] { "Tamil", "English", "Sinhala" };
+        if (approvedPapers.Count == 0)
+            return [];
 
-        foreach (var sub in activeSubjects)
-        {
-            foreach (var y in years)
+        var subjects = await _db.Subjects
+            .AsNoTracking()
+            .Where(s => s.IsActive)
+            .ToDictionaryAsync(s => s.Id, ct);
+
+        var paperIds = approvedPapers.Select(p => p.Id).ToHashSet();
+        var eligibleConceptCounts = await _db.XactQuestionConcepts
+            .AsNoTracking()
+            .Where(c => c.IsActive &&
+                        c.RightsStatus == "Approved" &&
+                        c.PastPaperId.HasValue &&
+                        paperIds.Contains(c.PastPaperId.Value))
+            .Select(c => new
             {
-                foreach (var med in mediums)
-                {
-                    papers.Add(new XactPaperSummary(
-                        PaperId: $"EM-{sub.Code}-{y}-{med[..2].ToUpperInvariant()}",
-                        Title: $"G.C.E. A/L {sub.Name} Past Paper {y} ({med})",
-                        SubjectCode: sub.Code,
-                        SubjectName: sub.Name,
-                        Year: y,
-                        Medium: med,
-                        TotalQuestions: 50,
-                        SourceProvider: "EXAM_MUNNODI",
-                        Attribution: "Department of Examinations / Sourced via Exam Munnodi",
-                        ContentRightsStatus: "Approved"
-                    ));
-                }
-            }
+                PaperId = c.PastPaperId!.Value,
+                c.Id,
+                HasApprovedMediumAndKey = c.Translations.Any(t =>
+                    t.IsActive &&
+                    t.ApprovalStatus == "Approved" &&
+                    t.Medium == c.PastPaper!.Medium &&
+                    t.AnswerKeys.Any(k => k.IsActive && k.ApprovalStatus == "Approved"))
+            })
+            .Where(x => x.HasApprovedMediumAndKey)
+            .ToListAsync(ct);
+
+        var countByPaper = eligibleConceptCounts
+            .GroupBy(x => x.PaperId)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var results = new List<XactPaperSummary>();
+        foreach (var paper in approvedPapers)
+        {
+            if (!subjects.TryGetValue(paper.SubjectId, out var sub))
+                continue;
+
+            var count = countByPaper.GetValueOrDefault(paper.Id, 0);
+            if (count <= 0)
+                continue;
+
+            results.Add(new XactPaperSummary(
+                PaperId: paper.Id,
+                PaperCode: paper.PaperCode,
+                Title: paper.Title,
+                SubjectId: sub.Id,
+                SubjectCode: sub.Code,
+                SubjectName: sub.Name,
+                Year: paper.Year,
+                Medium: paper.Medium,
+                AvailableQuestions: count,
+                SourceProvider: paper.Source.ProviderCode,
+                Attribution: paper.Attribution,
+                ContentRightsStatus: paper.RightsStatus));
         }
 
-        var query = papers.AsEnumerable();
-
+        IEnumerable<XactPaperSummary> query = results;
         if (!string.IsNullOrWhiteSpace(subject))
         {
             query = query.Where(p =>
-                string.Equals(p.SubjectCode, subject, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(p.SubjectName, subject, StringComparison.OrdinalIgnoreCase));
+                string.Equals(p.SubjectCode, subject.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(p.SubjectName, subject.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                p.SubjectId.ToString().Equals(subject.Trim(), StringComparison.OrdinalIgnoreCase));
         }
 
         if (year.HasValue)
-        {
             query = query.Where(p => p.Year == year.Value);
-        }
 
         if (!string.IsNullOrWhiteSpace(medium))
-        {
-            query = query.Where(p => string.Equals(p.Medium, medium, StringComparison.OrdinalIgnoreCase));
-        }
+            query = query.Where(p => string.Equals(p.Medium, medium.Trim(), StringComparison.OrdinalIgnoreCase));
 
         return query.OrderByDescending(p => p.Year).ThenBy(p => p.SubjectName).ToList();
     }
 
     public async Task<IReadOnlyList<XactTopicSummary>> GetTopicsAsync(
         string? subject,
+        string? medium = null,
         CancellationToken ct = default)
     {
-        var dbTopics = await _db.Topics
-            .Include(t => t.SyllabusVersion)
-            .ThenInclude(sv => sv.Subject)
-            .Where(t => t.SyllabusVersion.Subject.IsActive)
+        // Return only real topics backed by approved concepts, translations (for requested medium if provided),
+        // approved answer keys, and an active Approved ExternalQuestionSource.
+        var subjects = await _db.Subjects
             .AsNoTracking()
+            .Where(s => s.IsActive)
+            .ToDictionaryAsync(s => s.Id, ct);
+
+        var eligibleTranslations = await _db.XactQuestionTranslations
+            .AsNoTracking()
+            .Where(t => t.IsActive &&
+                        t.ApprovalStatus == "Approved" &&
+                        t.QuestionConcept.IsActive &&
+                        t.QuestionConcept.RightsStatus == "Approved" &&
+                        t.QuestionConcept.Source.IsActive &&
+                        t.QuestionConcept.Source.PermissionStatus == "Approved" &&
+                        t.AnswerKeys.Any(k => k.IsActive && k.ApprovalStatus == "Approved"))
+            .Select(t => new
+            {
+                t.QuestionConcept.SubjectId,
+                t.QuestionConcept.TopicId,
+                t.QuestionConcept.TopicName,
+                t.Medium,
+                t.QuestionConcept.CanonicalQuestionKey,
+                ProviderCode = t.QuestionConcept.Source.ProviderCode,
+            })
             .ToListAsync(ct);
 
-        var results = new List<XactTopicSummary>();
-
-        if (dbTopics.Count > 0)
-        {
-            foreach (var t in dbTopics)
+        var grouped = eligibleTranslations
+            .Where(x => string.IsNullOrWhiteSpace(medium) || string.Equals(x.Medium, medium.Trim(), StringComparison.OrdinalIgnoreCase))
+            .Where(x => subjects.ContainsKey(x.SubjectId))
+            .GroupBy(x => new { x.SubjectId, x.TopicId, x.TopicName, x.Medium, x.ProviderCode })
+            .Select(g =>
             {
-                var sub = t.SyllabusVersion.Subject;
-                results.Add(new XactTopicSummary(
-                    TopicId: t.Id.ToString(),
-                    Name: t.Name,
+                var sub = subjects[g.Key.SubjectId];
+                return new XactTopicSummary(
+                    TopicId: g.Key.TopicId,
+                    Name: g.Key.TopicName,
+                    SubjectId: sub.Id,
                     SubjectCode: sub.Code,
                     SubjectName: sub.Name,
-                    UnitNumber: t.UnitNumber,
-                    AvailableQuestionCount: 50,
-                    SourceProvider: "EXAM_MUNNODI"
-                ));
-            }
-        }
-        else
-        {
-            // Fallback canonical A/L Science & Maths topics when curriculum topics are unseeded
-            var activeSubjects = await _db.Subjects.Where(s => s.IsActive).AsNoTracking().ToListAsync(ct);
-            foreach (var sub in activeSubjects)
-            {
-                results.Add(new XactTopicSummary(
-                    TopicId: $"TOPIC-{sub.Code}-01",
-                    Name: $"{sub.Name} Fundamentals & Core Principles",
-                    SubjectCode: sub.Code,
-                    SubjectName: sub.Name,
-                    UnitNumber: 1,
-                    AvailableQuestionCount: 50,
-                    SourceProvider: "EXAM_MUNNODI"
-                ));
-                results.Add(new XactTopicSummary(
-                    TopicId: $"TOPIC-{sub.Code}-02",
-                    Name: $"{sub.Name} Advanced Applications",
-                    SubjectCode: sub.Code,
-                    SubjectName: sub.Name,
-                    UnitNumber: 2,
-                    AvailableQuestionCount: 50,
-                    SourceProvider: "EXAM_MUNNODI"
-                ));
-            }
-        }
+                    Medium: g.Key.Medium,
+                    AvailableQuestionCount: g.Select(x => x.CanonicalQuestionKey).Distinct().Count(),
+                    SourceProvider: g.Key.ProviderCode);
+            })
+            .ToList();
 
+        IEnumerable<XactTopicSummary> query = grouped;
         if (!string.IsNullOrWhiteSpace(subject))
         {
-            results = results.Where(t =>
-                string.Equals(t.SubjectCode, subject, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(t.SubjectName, subject, StringComparison.OrdinalIgnoreCase)).ToList();
+            var s = subject.Trim();
+            query = query.Where(t =>
+                string.Equals(t.SubjectCode, s, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(t.SubjectName, s, StringComparison.OrdinalIgnoreCase) ||
+                t.SubjectId.ToString().Equals(s, StringComparison.OrdinalIgnoreCase));
         }
 
-        return results.OrderBy(t => t.SubjectCode).ThenBy(t => t.UnitNumber).ThenBy(t => t.Name).ToList();
+        return query.OrderBy(t => t.SubjectCode).ThenBy(t => t.Name).ToList();
     }
 
     public async Task<IReadOnlyList<XactQuestionPreview>> GetQuestionPreviewsAsync(
         string topicId,
+        string? medium,
         int? limit,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(topicId))
-        {
+        if (string.IsNullOrWhiteSpace(topicId) || string.IsNullOrWhiteSpace(medium))
             return [];
-        }
 
         var maxCount = Math.Clamp(limit ?? 10, 1, 50);
+        var normalizedTopic = topicId.Trim();
+        var normalizedMedium = medium.Trim();
 
-        try
-        {
-            var externalQuestions = await _examMunnodiClient.GetQuestionsByTopicAsync(topicId, ct);
-            if (externalQuestions is { Count: > 0 })
-            {
-                // Never leak answer keys pre-submit (CorrectOptionIndex and Explanation are omitted)
-                return externalQuestions.Take(maxCount).Select(q => new XactQuestionPreview(
-                    QuestionId: q.QuestionId,
-                    TopicId: q.TopicId,
-                    TopicName: $"Topic {q.TopicId}",
-                    Stem: q.Stem,
-                    Options: q.Options,
-                    OptionCount: q.Options.Count,
-                    SourcePaperYear: "2024",
-                    SourceProvider: "EXAM_MUNNODI",
-                    HasExplanationAvailable: true
-                )).ToList();
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Could not fetch questions from Exam Munnodi for topic {TopicId}; using fallback previews", topicId);
-        }
+        // Pull strictly approved items from local verified QuestionBank snapshots/versions;
+        // never fabricate sample stems, fallback options, or unapproved translations.
+        var approved = await _db.XactQuestionTranslations
+            .AsNoTracking()
+            .Where(t => t.IsActive &&
+                        t.ApprovalStatus == "Approved" &&
+                        t.Medium == normalizedMedium &&
+                        t.QuestionConcept.IsActive &&
+                        t.QuestionConcept.RightsStatus == "Approved" &&
+                        t.QuestionConcept.TopicId == normalizedTopic &&
+                        t.QuestionConcept.Source.IsActive &&
+                        t.QuestionConcept.Source.PermissionStatus == "Approved" &&
+                        t.AnswerKeys.Any(k => k.IsActive && k.ApprovalStatus == "Approved"))
+            .Include(t => t.QuestionConcept)
+            .ThenInclude(c => c.Source)
+            .Include(t => t.AnswerKeys)
+            .OrderBy(t => t.QuestionConcept.CanonicalQuestionKey)
+            .ThenByDescending(t => t.VersionNumber)
+            .ToListAsync(ct);
 
-        // Deterministic normalized sample questions when external endpoint is not yet connected or in offline dev
-        var previews = new List<XactQuestionPreview>();
-        for (int i = 1; i <= maxCount; i++)
+        var deduped = approved
+            .GroupBy(t => t.QuestionConcept.CanonicalQuestionKey)
+            .Select(g => g.First())
+            .Take(maxCount)
+            .ToList();
+
+        var previews = new List<XactQuestionPreview>(deduped.Count);
+        foreach (var t in deduped)
         {
+            var opts = ParseOptions(t.OptionsJson);
+            if (opts.Count < 2)
+                continue;
+
+            var hasExp = t.AnswerKeys.Any(k =>
+                k.IsActive &&
+                k.ApprovalStatus == "Approved" &&
+                !string.IsNullOrWhiteSpace(k.WrittenExplanation));
+
             previews.Add(new XactQuestionPreview(
-                QuestionId: $"EM-Q-{topicId}-{i:D3}",
-                TopicId: topicId,
-                TopicName: $"Topic {topicId}",
-                Stem: $"Sample question stem #{i} for topic {topicId}. Which of the following is correct?",
-                Options: new[] { "Option A", "Option B", "Option C", "Option D", "Option E" },
-                OptionCount: 5,
-                SourcePaperYear: (2020 + (i % 5) + 1).ToString(),
-                SourceProvider: "EXAM_MUNNODI",
-                HasExplanationAvailable: true
-            ));
+                QuestionId: t.QuestionConcept.CanonicalQuestionKey,
+                TopicId: t.QuestionConcept.TopicId,
+                TopicName: t.QuestionConcept.TopicName,
+                Medium: t.Medium,
+                Stem: t.Stem,
+                Options: opts,
+                OptionCount: opts.Count,
+                SourcePaperYear: t.QuestionConcept.SourcePaperYear,
+                SourceProvider: t.QuestionConcept.Source.ProviderCode,
+                Attribution: t.QuestionConcept.Attribution,
+                HasExplanationAvailable: hasExp));
         }
 
         return previews;
@@ -279,48 +317,46 @@ public sealed class XactSourceService
     public async Task<XactSourceHealth> CheckSourceStatusAsync(CancellationToken ct = default)
     {
         var source = await _db.ExternalQuestionSources
-            .Where(s => s.ProviderCode == DefaultProviderCode)
+            .AsNoTracking()
+            .Where(s => s.ProviderCode == "EXAM_MUNNODI")
             .FirstOrDefaultAsync(ct);
 
-        if (source == null)
+        if (source is null)
         {
-            source = new ExternalQuestionSource
-            {
-                Id = Guid.NewGuid(),
-                ProviderCode = DefaultProviderCode,
-                DisplayName = "Exam Munnodi External Question Provider",
-                IsActive = true,
-                PermissionStatus = "PendingReview",
-                PermissionReference = "MOU-EXAM-MUNNODI-2026-DRAFT",
-                AllowedCachingPolicy = "ReferenceOnly",
-                CreatedAtUtc = DateTimeOffset.UtcNow
-            };
-            _db.ExternalQuestionSources.Add(source);
-            await _db.SaveChangesAsync(ct);
+            return new XactSourceHealth(
+                ProviderCode: "EXAM_MUNNODI",
+                DisplayName: "Exam Munnodi External Question Provider",
+                IsActive: false,
+                PermissionStatus: "PendingReview",
+                PermissionReference: null,
+                AllowedCachingPolicy: "ReferenceOnly",
+                IsExternalServiceReachable: false,
+                ServiceStatus: "Unconfigured",
+                Message: "No ExternalQuestionSource record is registered. Source content remains blocked pending OD-07/OD-08.",
+                CheckedAtUtc: DateTimeOffset.UtcNow);
         }
 
         var isConfigured = !string.IsNullOrWhiteSpace(_options.Value.BaseUrl);
         var isReachable = false;
-        var message = "External provider configured as ReferenceOnly. Content reproduction rights pending formal sign-off.";
+        var message = $"Source permission status is '{source.PermissionStatus}' with caching policy '{source.AllowedCachingPolicy}'.";
 
         if (isConfigured)
         {
             try
             {
-                // Quick ping / check
-                var test = await _examMunnodiClient.GetQuestionsByTopicAsync("HEALTH_CHECK", ct);
+                await _examMunnodiClient.GetQuestionsByTopicAsync("HEALTH_CHECK", ct);
                 isReachable = true;
-                message = "Exam Munnodi service is reachable and responding.";
+                message = $"Exam Munnodi endpoint reachable. Permission status: {source.PermissionStatus}.";
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Exam Munnodi health check ping failed");
-                message = $"Exam Munnodi ping failed: {ex.Message}";
+                message = "Exam Munnodi endpoint check failed.";
             }
         }
         else
         {
-            message = "Exam Munnodi BaseUrl is not configured in environment. Running in ReferenceOnly simulation mode.";
+            message = $"ExamMunnodi:BaseUrl is not configured. Permission status: {source.PermissionStatus}.";
         }
 
         return new XactSourceHealth(
@@ -331,9 +367,22 @@ public sealed class XactSourceService
             PermissionReference: source.PermissionReference,
             AllowedCachingPolicy: source.AllowedCachingPolicy,
             IsExternalServiceReachable: isReachable,
-            ServiceStatus: isReachable ? "Healthy" : (isConfigured ? "Degraded" : "ConfigPending"),
+            ServiceStatus: isReachable && source.IsActive && source.PermissionStatus == "Approved"
+                ? "Healthy"
+                : (isConfigured ? "PendingRightsOrDegraded" : "ConfigPending"),
             Message: message,
-            CheckedAtUtc: DateTimeOffset.UtcNow
-        );
+            CheckedAtUtc: DateTimeOffset.UtcNow);
+    }
+
+    internal static IReadOnlyList<XactQuestionPreviewOption> ParseOptions(string optionsJson)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<List<XactQuestionPreviewOption>>(optionsJson, JsonOpts) ?? [];
+        }
+        catch
+        {
+            return [];
+        }
     }
 }

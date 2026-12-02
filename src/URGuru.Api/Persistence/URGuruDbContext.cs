@@ -97,6 +97,10 @@ public class URGuruDbContext : IdentityDbContext<ApplicationUser, ApplicationRol
 
     // QuestionBank entities
     public DbSet<ExternalQuestionSource> ExternalQuestionSources => Set<ExternalQuestionSource>();
+    public DbSet<XactPastPaper> XactPastPapers => Set<XactPastPaper>();
+    public DbSet<XactQuestionConcept> XactQuestionConcepts => Set<XactQuestionConcept>();
+    public DbSet<XactQuestionTranslation> XactQuestionTranslations => Set<XactQuestionTranslation>();
+    public DbSet<XactAnswerKeyVersion> XactAnswerKeyVersions => Set<XactAnswerKeyVersion>();
 
     // Assessment entities
     public DbSet<XactExam> XactExams => Set<XactExam>();
@@ -413,6 +417,22 @@ public class URGuruDbContext : IdentityDbContext<ApplicationUser, ApplicationRol
         });
 
         // Assessment / XACT Cross-FKs
+        builder.Entity<XactPastPaper>(b =>
+        {
+            b.HasOne<Subject>()
+                .WithMany()
+                .HasForeignKey(p => p.SubjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<XactQuestionConcept>(b =>
+        {
+            b.HasOne<Subject>()
+                .WithMany()
+                .HasForeignKey(c => c.SubjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
         builder.Entity<XactExam>(b =>
         {
             b.HasOne<Subject>()
@@ -423,6 +443,11 @@ public class URGuruDbContext : IdentityDbContext<ApplicationUser, ApplicationRol
             b.HasOne<TeacherProfile>()
                 .WithMany()
                 .HasForeignKey(e => e.OwnerTeacherId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            b.HasOne<StudentProfile>()
+                .WithMany()
+                .HasForeignKey(e => e.OwnerStudentId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
