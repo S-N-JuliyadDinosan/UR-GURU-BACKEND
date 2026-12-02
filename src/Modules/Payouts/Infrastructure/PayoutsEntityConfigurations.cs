@@ -28,6 +28,9 @@ public sealed class PayoutsEntityConfigurations :
 
         builder.HasIndex(e => new { e.TeacherProfileId, e.BatchId });
         builder.HasIndex(e => e.Status);
+        builder.HasIndex(e => e.OrderId)
+            .IsUnique()
+            .HasFilter("[OrderId] IS NOT NULL");
     }
 
     public void Configure(EntityTypeBuilder<TeacherPayout> builder)
@@ -59,6 +62,7 @@ public sealed class PayoutsEntityConfigurations :
         builder.Property(l => l.CreditAmount).HasPrecision(18, 2).IsRequired().HasDefaultValue(0);
         builder.Property(l => l.CurrencyCode).HasMaxLength(10).IsRequired().HasDefaultValue("LKR");
         builder.Property(l => l.SourceType).HasMaxLength(50).IsRequired();
+        builder.Property(l => l.Description).HasMaxLength(500);
         builder.Property(l => l.EntryType).IsRequired();
 
         builder.ToTable(t =>
@@ -68,6 +72,10 @@ public sealed class PayoutsEntityConfigurations :
         });
 
         builder.HasIndex(l => l.TransactionGroupId);
+        builder.HasIndex(l => l.RelatedTransactionGroupId);
+        builder.HasIndex(l => l.RelatedOrderId);
+        builder.HasIndex(l => l.AccountCode);
+        builder.HasIndex(l => l.CreatedAtUtc);
         builder.HasIndex(l => new { l.SourceType, l.SourceId });
     }
 }

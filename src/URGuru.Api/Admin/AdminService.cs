@@ -641,11 +641,35 @@ public sealed class AdminService(
         refund.Payment.Status = PaymentStatus.Refunded;
         refund.Order.Status = OrderStatus.Refunded;
 
+        var activeEnrollments = await db.Enrollments
+            .Where(e => e.OrderId == refund.OrderId && e.Status == EnrollmentStatus.Active)
+            .ToListAsync(ct);
+        foreach (var enrollment in activeEnrollments)
+        {
+            enrollment.Status = EnrollmentStatus.Refunded;
+            enrollment.UpdatedAtUtc = nowUtc;
+        }
+
+        var unpaidEarnings = await db.TeacherEarnings
+            .Where(e => e.OrderId == refund.OrderId && e.Status != TeacherEarningStatus.PaidOut)
+            .ToListAsync(ct);
+        foreach (var earning in unpaidEarnings)
+        {
+            earning.Status = TeacherEarningStatus.Voided;
+        }
+
+        var origPaymentGroupId = await db.FinancialLedgerEntries.AsNoTracking()
+            .Where(l => l.SourceType == "Payment" && l.SourceId == refund.PaymentId)
+            .Select(l => (Guid?)l.TransactionGroupId)
+            .FirstOrDefaultAsync(ct);
+
         var txGroupId = Guid.NewGuid();
         db.FinancialLedgerEntries.Add(new FinancialLedgerEntry
         {
             Id = Guid.NewGuid(),
             TransactionGroupId = txGroupId,
+            RelatedTransactionGroupId = origPaymentGroupId,
+            RelatedOrderId = refund.OrderId,
             EntryType = FinancialEntryType.Debit,
             AccountCode = "REFUND_PAYABLE",
             DebitAmount = request.ActualAmount,
@@ -653,12 +677,15 @@ public sealed class AdminService(
             CurrencyCode = currency,
             SourceType = "Refund",
             SourceId = refund.Id,
+            Description = $"Manual full refund completed ({extRef})",
             CreatedAtUtc = nowUtc
         });
         db.FinancialLedgerEntries.Add(new FinancialLedgerEntry
         {
             Id = Guid.NewGuid(),
             TransactionGroupId = txGroupId,
+            RelatedTransactionGroupId = origPaymentGroupId,
+            RelatedOrderId = refund.OrderId,
             EntryType = FinancialEntryType.Credit,
             AccountCode = "CASH_CLEARING",
             DebitAmount = 0m,
@@ -666,6 +693,7 @@ public sealed class AdminService(
             CurrencyCode = currency,
             SourceType = "Refund",
             SourceId = refund.Id,
+            Description = $"Cash clearing outflow for manual refund ({extRef})",
             CreatedAtUtc = nowUtc
         });
 

@@ -69,7 +69,7 @@ UR GURU is an online educational platform engineered as a modular monolith in AS
   - Remaining business APIs across modules (authentication APIs are implemented; other features are developed separately).
 - **BLOCKED**:
   - Exam Munnodi production endpoint credentials, question schema, and topic ID mapping (adapter ready).
-  - Payment gateway and Live Video vendor selection/credentials.
+  - Payment gateway and Live Video vendor selection/credentials. See [PayHere Sandbox & Commerce Policy setup](docs/Payments/payhere-sandbox-setup.md).
 
 ---
 
