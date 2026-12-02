@@ -2,8 +2,65 @@ namespace URGuru.Integrations.Abstractions;
 
 public interface IPaymentGateway
 {
-    // Bound during payment provider selection (manual refunds, webhook reconciliation).
+    string ProviderName { get; }
+    bool IsConfigured { get; }
+    bool IsSandbox { get; }
+    string? UnconfiguredReason { get; }
+
+    PaymentInitiationResult CreateHostedCheckoutSession(PaymentInitiationRequest request);
+    PaymentWebhookVerificationResult VerifyAndParseNotification(IReadOnlyDictionary<string, string> formFields);
 }
+
+public sealed record PaymentInitiationRequest(
+    string OrderId,
+    decimal Amount,
+    string Currency,
+    string ItemTitle,
+    string CustomerFirstName,
+    string CustomerLastName,
+    string CustomerEmail,
+    string CustomerPhone,
+    string CustomerAddress,
+    string CustomerCity,
+    string CustomerCountry,
+    string? CustomField1 = null,
+    string? CustomField2 = null);
+
+public sealed record PaymentInitiationResult(
+    bool Succeeded,
+    string? Error,
+    string? CheckoutUrl,
+    bool IsSandbox,
+    IReadOnlyDictionary<string, string>? FormFields);
+
+public enum PaymentNotificationOutcome
+{
+    Success = 2,
+    Pending = 0,
+    Cancelled = -1,
+    Failed = -2,
+    Chargedback = -3
+}
+
+public sealed record PaymentNotificationPayload(
+    string MerchantId,
+    string OrderId,
+    string ProviderPaymentId,
+    decimal Amount,
+    string AmountRaw,
+    string Currency,
+    int StatusCode,
+    PaymentNotificationOutcome Outcome,
+    string? Method,
+    string? StatusMessage,
+    string? CustomField1,
+    string? CustomField2,
+    string ProviderEventKey);
+
+public sealed record PaymentWebhookVerificationResult(
+    bool IsAuthentic,
+    string? Error,
+    PaymentNotificationPayload? Payload);
 
 public interface ILiveVideoProvider
 {
