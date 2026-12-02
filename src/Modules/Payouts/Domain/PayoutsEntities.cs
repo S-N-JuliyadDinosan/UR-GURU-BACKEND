@@ -57,12 +57,15 @@ public sealed class FinancialLedgerEntry
 {
     public Guid Id { get; set; }
     public Guid TransactionGroupId { get; set; }
+    public Guid? RelatedTransactionGroupId { get; set; }
+    public Guid? RelatedOrderId { get; set; }
     public FinancialEntryType EntryType { get; set; }
     public string AccountCode { get; set; } = string.Empty;
     public decimal DebitAmount { get; set; }
     public decimal CreditAmount { get; set; }
     public string CurrencyCode { get; set; } = "LKR";
-    public string SourceType { get; set; } = string.Empty; // Order, Refund, Payout
+    public string SourceType { get; set; } = string.Empty; // Payment, Refund, Chargeback, Payout
     public Guid SourceId { get; set; }
+    public string? Description { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
 }

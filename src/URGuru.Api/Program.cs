@@ -20,11 +20,13 @@ using URGuru.Api.Resources;
 using URGuru.Api.Community;
 using URGuru.Api.Notifications;
 using URGuru.Api.LiveSessions;
+using URGuru.Api.Payments;
 using URGuru.Api.Xact;
 using URGuru.Integrations.Abstractions;
 using URGuru.Integrations.LiveClasses;
 using URGuru.Integrations.ExamMunnodi;
 using URGuru.Integrations.ObjectStorage;
+using URGuru.Integrations.Payments;
 using URGuru.Modules.Profiles.Domain;
 using URGuru.BuildingBlocks.Core;
 using URGuru.BuildingBlocks.Security;
@@ -151,6 +153,10 @@ builder.Services.AddScoped<XactSourceService>();
 builder.Services.AddScoped<XactTeacherService>();
 builder.Services.Configure<XactPolicyOptions>(builder.Configuration.GetSection(XactPolicyOptions.SectionName));
 builder.Services.AddScoped<XactExamsService>();
+builder.Services.Configure<PayHereOptions>(builder.Configuration.GetSection(PayHereOptions.SectionName));
+builder.Services.Configure<CommercePolicyOptions>(builder.Configuration.GetSection(CommercePolicyOptions.SectionName));
+builder.Services.AddSingleton<IPaymentGateway, PayHerePaymentGateway>();
+builder.Services.AddScoped<PaymentService>();
 builder.Services.Configure<ExamMunnodiOptions>(builder.Configuration.GetSection(ExamMunnodiOptions.SectionName));
 builder.Services.AddHttpClient<IExamMunnodiClient, ExamMunnodiClient>();
 builder.Services.AddSignalR(options =>
@@ -466,6 +472,7 @@ app.MapXactExamsEndpoints();
 app.MapHub<CommunityHub>(CommunityHub.Route, options =>
     options.CloseOnAuthenticationExpiration = true);
 app.MapLiveSessionEndpoints();
+app.MapPaymentEndpoints();
 app.MapAdminEndpoints();
 
 if (app.Environment.IsDevelopment())
