@@ -121,6 +121,21 @@ public static class CommunityEndpoints
         });
 
         // MVP-15-006: Hide or remove forum content
+        adminCommunityGroup.MapGet("/reports", (
+            string? status,
+            int? page,
+            int? pageSize,
+            CommunityService service,
+            CancellationToken ct) =>
+            service.GetReportsAsync(status, page, pageSize, ct))
+            .RequireAuthorization(AuthorizationPolicies.AdminOnly)
+            .Produces<CommunityPagedResult<AdminCommunityReportResponse>>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .WithSummary("List community content reports")
+            .WithDescription("Admin-only endpoint to list reported forum posts and comments for moderation review.");
+
         adminCommunityGroup.MapPatch("/content/{contentId:guid}/status", (
             Guid contentId,
             string? contentType,
