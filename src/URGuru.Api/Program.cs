@@ -145,6 +145,8 @@ builder.Services.AddScoped<AdminReadService>();
 builder.Services.AddSingleton(
     builder.Configuration.GetSection(AdminBootstrapOptions.SectionName).Get<AdminBootstrapOptions>() ?? new AdminBootstrapOptions());
 builder.Services.AddScoped<AdminBootstrapService>();
+builder.Services.AddScoped<TeacherDevSeeder>();
+builder.Services.AddScoped<StudentDevSeeder>();
 builder.Services.AddScoped<CommunityService>();
 builder.Services.AddScoped<CommunityLiveUpdates>();
 builder.Services.AddScoped<NotificationService>();
@@ -487,6 +489,18 @@ if (app.Environment.IsDevelopment())
 if (AdminCliRunner.IsAdminCommand(args))
 {
     Environment.ExitCode = await AdminCliRunner.RunAsync(app.Services, args);
+    return;
+}
+
+if (TeacherDevSeedCli.IsSeedCommand(args))
+{
+    Environment.ExitCode = await TeacherDevSeedCli.RunAsync(app.Services, args);
+    return;
+}
+
+if (StudentDevSeedCli.IsSeedCommand(args))
+{
+    Environment.ExitCode = await StudentDevSeedCli.RunAsync(app.Services, args);
     return;
 }
 
