@@ -407,8 +407,8 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy(AuthorizationPolicies.AdminOnly, policy =>
         policy.RequireRole(UserRoles.Admin));
 
-    options.AddPolicy(AuthorizationPolicies.HrOnly, policy =>
-        policy.RequireRole(UserRoles.Hr));
+    options.AddPolicy(AuthorizationPolicies.AdminOrHr, policy =>
+        policy.RequireRole(UserRoles.Admin, UserRoles.Hr));
 
     options.AddPolicy(AuthorizationPolicies.ApprovedTeacher, policy =>
         policy.RequireRole(UserRoles.Teacher).RequireClaim(AuthTokenIssuer.TeacherVerifiedClaim, "true"));

@@ -16,12 +16,19 @@ public sealed record TeacherApplicationResponse(string Stage, string CurrentOccu
     int ExperienceAdditionalMonths, IReadOnlyList<Guid> SubjectIds, string TeachingMedium,
     bool NicFrontUploaded, bool NicBackUploaded, bool FacialImageUploaded,
     string NicCheckStatus, string? NicWarning, DateTimeOffset? SubmittedAtUtc,
-    string? InformationRequest);
+    string? InformationRequest, IReadOnlyList<string>? SubjectNames = null,
+    string? StreamCode = null, string? Bio = null, string? FullName = null,
+    string? Email = null, string? ContactNumber = null, string? DistrictCity = null);
+public sealed record TeacherApplicationSubjectResponse(Guid Id, string Code, string Name);
 
 public sealed class TeacherApplicationService(URGuruDbContext db, IPrivateStorageProvider storage)
 {
     private static readonly string[] Slots = ["NIC_Front", "NIC_Back", "Face"];
     private const int MaxImageBytes = 5 * 1024 * 1024;
+
+    private static bool CanEditImages(TeacherProfile profile) =>
+        profile.ApplicationStage is ("Incomplete" or "Draft" or "MoreInformation" or "FinalMoreInformation" or "Reopened") &&
+        profile.VerificationStatus == VerificationStatus.Pending;
 
     private async Task<TeacherProfile?> OwnProfile(ClaimsPrincipal principal, CancellationToken ct)
     {
@@ -33,24 +40,51 @@ public sealed class TeacherApplicationService(URGuruDbContext db, IPrivateStorag
     private async Task<TeacherApplicationResponse> Response(TeacherProfile profile, CancellationToken ct)
     {
         var subjects = await db.TeacherApplicationSubjects.AsNoTracking()
-            .Where(x => x.TeacherProfileId == profile.Id).OrderBy(x => x.SubjectId)
-            .Select(x => x.SubjectId).ToArrayAsync(ct);
+            .Where(x => x.TeacherProfileId == profile.Id)
+            .Join(db.Subjects.AsNoTracking(), link => link.SubjectId, subject => subject.Id,
+                (link, subject) => new
+                {
+                    link.SubjectId,
+                    subject.Name,
+                    StreamCode = subject.StreamSubjects.Select(ss => ss.Stream.Code).FirstOrDefault()
+                })
+            .OrderBy(x => x.SubjectId).ToArrayAsync(ct);
+        var account = await db.Users.AsNoTracking()
+            .Where(u => u.Id == profile.UserId)
+            .Select(u => new { u.FullName, u.Email })
+            .FirstOrDefaultAsync(ct);
         var docs = await db.TeacherIdentityDocuments.AsNoTracking()
             .Where(x => x.TeacherProfileId == profile.Id &&
                 (x.ContentType == "image/png" || x.ContentType == "image/jpeg"))
             .Select(x => x.DocumentType).ToArrayAsync(ct);
         return new(profile.ApplicationStage, profile.CurrentOccupation, (profile.ExperienceMonths ?? 0) / 12,
-            (profile.ExperienceMonths ?? 0) % 12, subjects, profile.TeachingMedium,
+            (profile.ExperienceMonths ?? 0) % 12, subjects.Select(x => x.SubjectId).ToArray(), profile.TeachingMedium,
             docs.Contains("Application_NIC_Front"), docs.Contains("Application_NIC_Back"),
             docs.Contains("Application_Face"),
             profile.NicCheckStatus, profile.NicCheckStatus == "Matched" ? null : "Invalid NIC number",
-            profile.ApplicationSubmittedAtUtc, profile.InformationRequest);
+            profile.ApplicationSubmittedAtUtc, profile.InformationRequest,
+            subjects.Select(x => x.Name).Distinct().ToArray(),
+            subjects.Select(x => x.StreamCode).FirstOrDefault(c => !string.IsNullOrEmpty(c)),
+            profile.Bio, account?.FullName, account?.Email, profile.ContactNumber, profile.DistrictCity);
     }
 
     public async Task<IResult> Get(ClaimsPrincipal principal, CancellationToken ct)
     {
         var profile = await OwnProfile(principal, ct);
         return profile is null ? Results.NotFound() : Results.Ok(await Response(profile, ct));
+    }
+
+    public async Task<IResult> Subjects(ClaimsPrincipal principal, string streamCode, CancellationToken ct)
+    {
+        if (await OwnProfile(principal, ct) is null) return Results.NotFound();
+        if (streamCode is not ("BIO" or "MATHS"))
+            return Results.BadRequest(new { error = "Supported A/L stream code required." });
+        var subjects = await db.StreamSubjects.AsNoTracking()
+            .Where(link => link.Stream.Code == streamCode && link.Stream.IsActive && link.Subject.IsActive)
+            .OrderBy(link => link.Subject.Code)
+            .Select(link => new TeacherApplicationSubjectResponse(link.SubjectId, link.Subject.Code, link.Subject.Name))
+            .ToArrayAsync(ct);
+        return Results.Ok(subjects);
     }
 
     public async Task<IResult> Save(ClaimsPrincipal principal, SaveTeacherApplicationRequest request, CancellationToken ct)
@@ -90,9 +124,7 @@ public sealed class TeacherApplicationService(URGuruDbContext db, IPrivateStorag
     {
         var profile = await OwnProfile(principal, ct);
         if (profile is null) return Results.NotFound();
-        if (profile.ApplicationStage is not ("Incomplete" or "Draft" or "MoreInformation" or "FinalMoreInformation" or "Reopened") ||
-            profile.VerificationStatus != VerificationStatus.Pending)
-            return Results.Conflict();
+        if (!CanEditImages(profile)) return Results.Conflict();
         if (!Slots.Contains(slot, StringComparer.OrdinalIgnoreCase)) return Results.BadRequest();
         if (!storage.IsAvailable) return Results.Problem(statusCode: 503, title: "Private storage unavailable");
         if (!MediaTypeHeaderValue.TryParse(http.Request.ContentType, out var mediaType) ||
@@ -144,6 +176,36 @@ public sealed class TeacherApplicationService(URGuruDbContext db, IPrivateStorag
         catch { await storage.DeleteAsync(key, CancellationToken.None); throw; }
         foreach (var old in prior) await storage.DeleteAsync(old.SecureStorageKey, CancellationToken.None);
         return Results.Ok(await Response(profile, ct));
+    }
+
+    public async Task<IResult> RemoveImage(string slot, ClaimsPrincipal principal, CancellationToken ct)
+    {
+        var profile = await OwnProfile(principal, ct);
+        if (profile is null) return Results.NotFound();
+        if (!CanEditImages(profile)) return Results.Conflict();
+        var canonicalSlot = Slots.SingleOrDefault(s => s.Equals(slot, StringComparison.OrdinalIgnoreCase));
+        if (canonicalSlot is null) return Results.BadRequest();
+
+        var documentType = "Application_" + canonicalSlot;
+        var documents = await db.TeacherIdentityDocuments
+            .Where(d => d.TeacherProfileId == profile.Id && d.DocumentType == documentType)
+            .ToListAsync(ct);
+        if (documents.Count == 0) return Results.NoContent();
+        if (!storage.IsAvailable) return Results.Problem(statusCode: 503, title: "Private storage unavailable");
+
+        try
+        {
+            foreach (var document in documents)
+                await storage.DeleteRequiredAsync(document.SecureStorageKey, ct);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Results.Problem(statusCode: 503, title: "Private storage unavailable");
+        }
+
+        db.TeacherIdentityDocuments.RemoveRange(documents);
+        await db.SaveChangesAsync(CancellationToken.None);
+        return Results.NoContent();
     }
 
     public async Task<IResult> Submit(ClaimsPrincipal principal, CancellationToken ct)
@@ -242,7 +304,8 @@ public sealed class TeacherApplicationService(URGuruDbContext db, IPrivateStorag
                         continue;
                     if (next == 0xD9) // EOI
                         return sawSof;
-                    if (next is 0xDA or 0xC4 or 0xDD or 0xDC)
+                    // A JPEG comment can follow a scan, including immediately before EOI.
+                    if (next is 0xDA or 0xC4 or 0xDD or 0xDC or 0xFE)
                     {
                         offset = markerStart;
                         break;
@@ -266,12 +329,13 @@ public sealed class TeacherApplicationService(URGuruDbContext db, IPrivateStorag
 
     internal static bool ValidatePng(byte[] bytes)
     {
-        if (bytes.Length < 70 || !bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
+        if (bytes.Length < 67 || !bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
             return false;
         var offset = 8;
         uint width = 0, height = 0;
-        int channels = 0;
+        byte bitDepth = 0, colorType = 0, interlace = 0;
         var sawHeader = false;
+        var sawPlte = false;
         var sawIdat = false;
         var sawEnd = false;
         var sawSrgb = false;
@@ -294,10 +358,26 @@ public sealed class TeacherApplicationService(URGuruDbContext db, IPrivateStorag
                 sawHeader = true;
                 width = BinaryPrimitives.ReadUInt32BigEndian(data[..4]);
                 height = BinaryPrimitives.ReadUInt32BigEndian(data.Slice(4, 4));
-                channels = data[9] == 2 ? 3 : data[9] == 6 ? 4 : 0;
+                bitDepth = data[8];
+                colorType = data[9];
+                interlace = data[12];
+                var validBitDepth = colorType switch
+                {
+                    0 => bitDepth is 1 or 2 or 4 or 8 or 16,
+                    2 => bitDepth is 8 or 16,
+                    3 => bitDepth is 1 or 2 or 4 or 8,
+                    4 => bitDepth is 8 or 16,
+                    6 => bitDepth is 8 or 16,
+                    _ => false
+                };
                 if (width is < 64 or > 4096 || height is < 64 or > 4096 ||
-                    (ulong)width * height > 4_000_000 || data[8] != 8 || channels == 0 ||
-                    data[10] != 0 || data[11] != 0 || data[12] != 0) return false;
+                    (ulong)width * height > 4_000_000 || !validBitDepth ||
+                    data[10] != 0 || data[11] != 0 || interlace > 1) return false;
+            }
+            else if (type.SequenceEqual("PLTE"u8))
+            {
+                if (!sawHeader || sawIdat || sawPlte || size == 0 || size > 768 || size % 3 != 0) return false;
+                sawPlte = true;
             }
             else if (type.SequenceEqual("sRGB"u8))
             {
@@ -322,12 +402,12 @@ public sealed class TeacherApplicationService(URGuruDbContext db, IPrivateStorag
             }
             else if (type.SequenceEqual("bKGD"u8))
             {
-                if (!sawHeader || sawIdat || sawBkgd || size != 6) return false;
+                if (!sawHeader || sawIdat || sawBkgd || size is not (1 or 2 or 6)) return false;
                 sawBkgd = true;
             }
             else if (type.SequenceEqual("IDAT"u8))
             {
-                if (!sawHeader || compressed.Length + size > MaxImageBytes) return false;
+                if (!sawHeader || (colorType == 3 && !sawPlte) || compressed.Length + size > MaxImageBytes) return false;
                 sawIdat = true;
                 compressed.Write(data);
             }
@@ -336,30 +416,47 @@ public sealed class TeacherApplicationService(URGuruDbContext db, IPrivateStorag
                 if (!sawHeader || !sawIdat || size != 0 || compressed.Length == 0) return false;
                 sawEnd = true;
             }
-            else
+            else if ((type[0] & 0x20) == 0)
             {
+                // Reject unknown critical chunks.
                 return false;
             }
             offset += 12 + (int)size;
             if (sawEnd) break;
         }
         if (!sawEnd || offset != bytes.Length) return false;
-        var rowBytes = checked((int)width * channels + 1);
-        var expected = checked(rowBytes * (int)height);
-        try
+
+        if (interlace == 0 && bitDepth == 8 && colorType is 0 or 2 or 4 or 6)
         {
-            compressed.Position = 0;
-            using var inflate = new ZLibStream(compressed, CompressionMode.Decompress);
-            var row = new byte[rowBytes];
-            for (var y = 0; y < height; y++)
+            var channels = colorType switch { 0 => 1, 2 => 3, 4 => 2, 6 => 4, _ => 0 };
+            var rowBytes = checked((int)width * channels + 1);
+            try
             {
-                inflate.ReadExactly(row);
-                if (row[0] > 4) return false;
+                compressed.Position = 0;
+                using var inflate = new ZLibStream(compressed, CompressionMode.Decompress);
+                var row = new byte[rowBytes];
+                for (var y = 0; y < height; y++)
+                {
+                    inflate.ReadExactly(row);
+                    if (row[0] > 4) return false;
+                }
+                if (inflate.ReadByte() != -1) return false;
             }
-            return inflate.ReadByte() == -1 && expected > 0;
+            catch (InvalidDataException) { return false; }
+            catch (EndOfStreamException) { return false; }
         }
-        catch (InvalidDataException) { return false; }
-        catch (EndOfStreamException) { return false; }
+
+        using var stream = new SKMemoryStream(bytes);
+        using var codec = SKCodec.Create(stream);
+        if (codec is null || codec.EncodedFormat != SKEncodedImageFormat.Png)
+            return false;
+        var info = codec.Info;
+        if (info.Width is < 64 or > 4096 || info.Height is < 64 or > 4096 ||
+            (ulong)info.Width * (ulong)info.Height > 4_000_000)
+            return false;
+        var decodeInfo = new SKImageInfo(info.Width, info.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using var bitmap = new SKBitmap(decodeInfo);
+        return codec.GetPixels(decodeInfo, bitmap.GetPixels()) == SKCodecResult.Success;
     }
 
     private static uint PngCrc(ReadOnlySpan<byte> value)

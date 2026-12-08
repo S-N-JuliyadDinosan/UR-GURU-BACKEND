@@ -27,12 +27,13 @@ public sealed record RegisterTeacherRequest
         : this(email, password, fullName, nicNumber, headline, new DateOnly(1990, 5, 3), "0712345678", "Colombo") { }
 }
 
-public sealed record TeacherRegistrationResponse(string NicCheckStatus, string? Warning);
+public sealed record TeacherRegistrationResponse(string NicCheckStatus, string? Warning, bool EmailConfirmed = false);
 
 public sealed record LoginRequest(string Email, string Password);
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
-public sealed record RefreshRequest(string RefreshToken);
+public sealed record RefreshRequest(string? RefreshToken = null);
 public sealed record ResetRequest(string Email, string Token, string NewPassword);
 public sealed record EmailRequest(string Email);
 public sealed record VerifyEmailRequest(string Email, string Code);
+public sealed record ResendVerificationResponse(bool Success, int CooldownSeconds, int ExpiresIn);
 public sealed record TokenResponse(string AccessToken, string RefreshToken, DateTimeOffset ExpiresAtUtc);

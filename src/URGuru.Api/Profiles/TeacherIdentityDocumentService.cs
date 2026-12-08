@@ -23,6 +23,7 @@ public sealed class TeacherIdentityDocumentService
         ["NIC_Front"] = "NIC_Front",
         ["NIC_Back"] = "NIC_Back",
         ["Degree_Cert"] = "Degree_Cert",
+        ["QualificationCertificate"] = "Degree_Cert",
         ["NIC"] = "NIC"
     };
 

@@ -286,7 +286,12 @@ public sealed class DemoVideoTests
             $"Upload returned {uploaded.StatusCode}: {await uploaded.Content.ReadAsStringAsync()}");
         var completed = await client.PostAsync($"/api/v1/teacher/demos/{demo.Id}/complete-upload", null);
         Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
-        Assert.Equal("Processing", (await completed.Content.ReadFromJsonAsync<CompleteDemoResponse>())!.ProcessingStatus);
+        var completion = (await completed.Content.ReadFromJsonAsync<CompleteDemoResponse>())!;
+        Assert.Equal("Processing", completion.ProcessingStatus);
+        Assert.Equal(demo.Id, completion.Demo.Id);
+        Assert.Equal(classId, completion.Demo.ClassOfferingId);
+        Assert.Equal(request.Title, completion.Demo.Title);
+        Assert.Null(completion.Demo.PublishedAtUtc);
         Assert.Equal(HttpStatusCode.OK,
             (await client.PostAsync($"/api/v1/teacher/demos/{demo.Id}/complete-upload", null)).StatusCode);
         var malformedCreated = await client.PostAsJsonAsync($"/api/v1/teacher/classes/{classId}/demos", request);

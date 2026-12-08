@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.IO.Compression;
 using System.Buffers.Binary;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -48,12 +50,16 @@ public sealed class TeacherApplicationTests
             db.StreamSubjects.Add(new StreamSubject { StreamId = streamId, SubjectId = SubjectId });
             await db.SaveChangesAsync();
         }
+        var selectable = await client.GetFromJsonAsync<TeacherApplicationSubjectResponse[]>(
+            "/api/v1/teachers/me/application/subjects?streamCode=BIO");
+        Assert.Contains(selectable!, subject => subject.Id == SubjectId && subject.Name == "Biology");
         var draft = await client.PutAsJsonAsync("/api/v1/teachers/me/application",
             new SaveTeacherApplicationRequest("Tutor", 3, 6, [SubjectId], "Tamil"));
         Assert.Equal(HttpStatusCode.OK, draft.StatusCode);
         Assert.Equal("Draft", (await draft.Content.ReadFromJsonAsync<TeacherApplicationResponse>())!.Stage);
         var resumed = await client.GetFromJsonAsync<TeacherApplicationResponse>("/api/v1/teachers/me/application/status");
         Assert.Equal(42, resumed!.ExperienceYears * 12 + resumed.ExperienceAdditionalMonths);
+        Assert.Contains("Biology", resumed.SubjectNames!);
         Assert.Equal(HttpStatusCode.BadRequest,
             (await client.PutAsJsonAsync("/api/v1/teachers/me/application",
                 new SaveTeacherApplicationRequest(null, null, null, [Guid.NewGuid()], null))).StatusCode);
@@ -176,25 +182,29 @@ public sealed class TeacherApplicationTests
         var badPhysUnit = BuildSyntheticPng(64, 64, 2, [("pHYs", [0, 0, 1, 0, 0, 0, 1, 0, 2])]);
         Assert.Equal(HttpStatusCode.BadRequest, (await Upload(badPhysUnit)).StatusCode);
 
-        // 3. Invalid chunk order (sRGB after IDAT) and unknown chunk
+        // 3. Invalid chunk order (sRGB after IDAT) and unknown critical chunk
         var srgbAfterIdat = BuildSyntheticPng(64, 64, 2, postIdatChunks: [("sRGB", [0])]);
         Assert.Equal(HttpStatusCode.BadRequest, (await Upload(srgbAfterIdat)).StatusCode);
 
-        var unknownChunk = BuildSyntheticPng(64, 64, 2, [("tEXt", "Comment\0test"u8.ToArray())]);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(unknownChunk)).StatusCode);
+        var unknownCriticalChunk = BuildSyntheticPng(64, 64, 2, [("CRIT", "test"u8.ToArray())]);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(unknownCriticalChunk)).StatusCode);
+
+        // Ordinary PNG with tEXt metadata and grayscale colorType 0 should succeed
+        var textMetadataPng = BuildSyntheticPng(64, 64, 2, [("tEXt", "Comment\0test"u8.ToArray())]);
+        Assert.Equal(HttpStatusCode.OK, (await Upload(textMetadataPng)).StatusCode);
+
+        var grayscalePng = BuildSyntheticPng(64, 64, colorType: 0);
+        Assert.Equal(HttpStatusCode.OK, (await Upload(grayscalePng)).StatusCode);
 
         // 4. Truncated PNG
         var valid = BuildSyntheticPng(64, 64, 2);
         var truncated = valid[..(valid.Length - 10)];
         Assert.Equal(HttpStatusCode.BadRequest, (await Upload(truncated)).StatusCode);
 
-        // 5. Unsupported image data (non-PNG JPEG header with image/png Content-Type, and unsupported colorType 0)
+        // 5. Unsupported image data (non-PNG JPEG header with image/png Content-Type)
         var fakeJpeg = new byte[128];
         fakeJpeg[0] = 0xFF; fakeJpeg[1] = 0xD8; fakeJpeg[2] = 0xFF;
         Assert.Equal(HttpStatusCode.BadRequest, (await Upload(fakeJpeg)).StatusCode);
-
-        var grayscalePng = BuildSyntheticPng(64, 64, colorType: 0);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(grayscalePng)).StatusCode);
 
         // 6. Dimension and decompression limits
         var tooSmall = BuildSyntheticPng(32, 64, 2);
@@ -215,7 +225,10 @@ public sealed class TeacherApplicationTests
     public async Task Upload_accepts_decodable_jpeg_for_all_slots_and_supports_format_replacement()
     {
         using var host = new AuthFlowTests.AuthHost();
-        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        host.UseKestrel(0);
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions());
+        var server = host.Services.GetRequiredService<IServer>();
+        client.BaseAddress = new Uri(server.Features.Get<IServerAddressesFeature>()!.Addresses.Single());
         const string email = "jpeg-valid@example.test";
         await client.PostAsJsonAsync("/api/v1/auth/register/teacher", new RegisterTeacherRequest(
             email, "Valid!Pass123", "Jpeg Teacher", "901234567V", null,
@@ -241,8 +254,10 @@ public sealed class TeacherApplicationTests
         var initialPng = await UploadSlot("NIC_Front", png, "image/png");
         Assert.True(initialPng.NicFrontUploaded);
 
-        var replacedWithJpeg = await UploadSlot("NIC_Front", jpeg, "image/jpeg");
+        byte[] jpegWithTrailingComment = [.. jpeg[..^2], 0xFF, 0xFE, 0x00, 0x03, 0x20, .. jpeg[^2..]];
+        var replacedWithJpeg = await UploadSlot("NIC_Front", jpegWithTrailingComment, "image/jpeg");
         Assert.True(replacedWithJpeg.NicFrontUploaded);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/live")).StatusCode);
 
         var afterBack = await UploadSlot("NIC_Back", jpeg, "image/jpeg");
         Assert.True(afterBack.NicBackUploaded);
@@ -262,6 +277,21 @@ public sealed class TeacherApplicationTests
             Assert.Equal("image/jpeg", d.ContentType);
             Assert.EndsWith(".jpg", d.SecureStorageKey, StringComparison.Ordinal);
         });
+
+        foreach (var slot in new[] { "NIC_Front", "NIC_Back", "Face" })
+        {
+            var imageUrl = $"/api/v1/teachers/me/application/images/{slot}";
+            Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync(imageUrl)).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync(imageUrl)).StatusCode);
+        }
+        var updated = await client.GetFromJsonAsync<TeacherApplicationResponse>("/api/v1/teachers/me/application");
+        Assert.NotNull(updated);
+        Assert.False(updated.NicFrontUploaded);
+        Assert.False(updated.NicBackUploaded);
+        Assert.False(updated.FacialImageUploaded);
+        var storage = scope.ServiceProvider.GetRequiredService<URGuru.Integrations.Abstractions.IPrivateStorageProvider>();
+        foreach (var document in docs)
+            Assert.False(await storage.ExistsAsync(document.SecureStorageKey, CancellationToken.None));
     }
 
     [Fact]
@@ -334,6 +364,56 @@ public sealed class TeacherApplicationTests
         Assert.Null(validChunked.Headers.ContentLength);
         var validChunkedResponse = await client.PutAsync("/api/v1/teachers/me/application/images/Face", validChunked);
         Assert.Equal(HttpStatusCode.OK, validChunkedResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task Returning_verified_teacher_receives_incomplete_stage_and_restorable_teaching_fields()
+    {
+        using var host = new AuthFlowTests.AuthHost();
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        const string email = "resume-teacher@example.test";
+        await client.PostAsJsonAsync("/api/v1/auth/register/teacher", new RegisterTeacherRequest(
+            email, "Valid!Pass123", "Resume Teacher", "901234567V", "Physics Tutor",
+            new DateOnly(1990, 1, 1), "0712345678", "Colombo"));
+
+        // Unverified teacher cannot sign in
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(email, "Valid!Pass123"))).StatusCode);
+
+        // Verify OTP
+        await client.PostAsJsonAsync("/api/v1/auth/verify-contact",
+            new VerifyEmailRequest(email, host.Email.VerificationToken!));
+        var token = await AuthFlowTests.Login(client, email, "Valid!Pass123");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
+
+        var initial = await client.GetFromJsonAsync<TeacherApplicationResponse>("/api/v1/teachers/me/application");
+        Assert.NotNull(initial);
+        Assert.Equal("Incomplete", initial!.Stage);
+        Assert.Empty(initial.SubjectIds);
+        Assert.Equal("Resume Teacher", initial.FullName);
+        Assert.Equal(email, initial.Email);
+
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<URGuruDbContext>();
+            var streamId = Guid.NewGuid();
+            db.Streams.Add(new URGuru.Modules.Catalog.Domain.Stream { Id = streamId, Code = "BIO", Name = "Biological Science" });
+            db.Subjects.Add(new Subject { Id = SubjectId, Code = "BIO", Name = "Biology" });
+            db.StreamSubjects.Add(new StreamSubject { StreamId = streamId, SubjectId = SubjectId });
+            await db.SaveChangesAsync();
+        }
+
+        var saveResponse = await client.PutAsJsonAsync("/api/v1/teachers/me/application",
+            new SaveTeacherApplicationRequest(null, null, null, [SubjectId], "Tamil"));
+        Assert.Equal(HttpStatusCode.OK, saveResponse.StatusCode);
+
+        var saved = await saveResponse.Content.ReadFromJsonAsync<TeacherApplicationResponse>();
+        Assert.NotNull(saved);
+        Assert.Equal("Draft", saved!.Stage);
+        Assert.Equal("Tamil", saved.TeachingMedium);
+        Assert.Contains(SubjectId, saved.SubjectIds);
+        Assert.NotEmpty(saved.SubjectNames!);
+        Assert.Equal("BIO", saved.StreamCode);
     }
 
     private sealed class NonSeekableStream(byte[] data) : MemoryStream(data)

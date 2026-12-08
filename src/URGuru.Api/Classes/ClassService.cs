@@ -3426,6 +3426,72 @@ public sealed class ClassService(
         return totalHours;
     }
 
+    public async Task<IResult> GetTeacherClassBatchesAsync(
+        Guid classId,
+        ClaimsPrincipal principal,
+        CancellationToken ct)
+    {
+        var userIdClaim = principal.FindFirstValue("sub") ?? principal.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(userIdClaim, out var userId))
+        {
+            return Results.Problem(
+                statusCode: StatusCodes.Status401Unauthorized,
+                title: "Unauthorized",
+                detail: "Invalid or missing token user identifier.");
+        }
+
+        var teacherProfile = await db.TeacherProfiles
+            .AsNoTracking()
+            .FirstOrDefaultAsync(t => t.UserId == userId, ct);
+        if (teacherProfile is null)
+        {
+            return Results.Forbid();
+        }
+
+        var ownsClass = await db.ClassOfferings
+            .AsNoTracking()
+            .AnyAsync(c => c.Id == classId && c.TeacherProfileId == teacherProfile.Id, ct);
+        if (!ownsClass)
+        {
+            return Results.Problem(
+                statusCode: StatusCodes.Status404NotFound,
+                title: "Not Found",
+                detail: "Class offering not found.");
+        }
+
+        var batches = await db.ClassBatches
+            .AsNoTracking()
+            .Where(b => b.ClassOfferingId == classId)
+            .OrderBy(b => b.StartsOn)
+            .ThenBy(b => b.CreatedAtUtc)
+            .Select(b => new ClassBatchResponse(
+                b.Id,
+                b.ClassOfferingId,
+                b.BatchName,
+                b.Capacity,
+                b.Status.ToString(),
+                b.StartsOn,
+                b.EndsOn,
+                b.BatchSchedules
+                    .OrderBy(s => s.DayOfWeek)
+                    .ThenBy(s => s.StartTime)
+                    .Select(s => new BatchScheduleResponse(
+                        s.Id,
+                        s.BatchId,
+                        s.DayOfWeek.ToString(),
+                        s.StartTime,
+                        s.EndTime,
+                        s.TimeZoneId,
+                        s.EffectiveFrom,
+                        s.EffectiveTo))
+                    .ToList(),
+                b.CreatedAtUtc,
+                b.UpdatedAtUtc))
+            .ToListAsync(ct);
+
+        return Results.Ok(batches);
+    }
+
     private sealed record NormalizedSchedule(
         DayOfWeek DayOfWeek,
         TimeOnly StartTime,

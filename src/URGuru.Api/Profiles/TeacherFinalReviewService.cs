@@ -201,7 +201,8 @@ public sealed class TeacherFinalReviewService(URGuruDbContext db, IEmailNotifica
             s.StreamSubjects.Any(link => link.Stream.IsActive &&
                 (link.Stream.Code == "BIO" || link.Stream.Code == "MATHS")), ct) != subjects.Length) return false;
         var docs = await db.TeacherIdentityDocuments.AsNoTracking()
-            .Where(x => x.TeacherProfileId == profile.Id && x.ContentType == "image/png")
+            .Where(x => x.TeacherProfileId == profile.Id &&
+                (x.ContentType == "image/png" || x.ContentType == "image/jpeg"))
             .Select(x => x.DocumentType).ToArrayAsync(ct);
         return new[] { "Application_NIC_Front", "Application_NIC_Back", "Application_Face" }
             .All(docs.Contains);

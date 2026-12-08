@@ -11,16 +11,16 @@ public static class AuthEndpoints
             service.RegisterStudent(request, ct)).AllowAnonymous();
         group.MapPost("/register/teacher", (RegisterTeacherRequest request, AuthService service, CancellationToken ct) =>
             service.RegisterTeacher(request, ct)).AllowAnonymous();
-        group.MapPost("/login", (LoginRequest request, AuthService service, CancellationToken ct) =>
-            service.Login(request, ct)).AllowAnonymous();
-        group.MapPost("/refresh", (RefreshRequest request, AuthService service, CancellationToken ct) =>
-            service.Refresh(request, ct)).AllowAnonymous();
-        group.MapPost("/logout", (ClaimsPrincipal principal, AuthService service, CancellationToken ct) =>
-            service.Logout(principal, ct)).RequireAuthorization();
+        group.MapPost("/login", (LoginRequest request, AuthService service, HttpContext httpContext, CancellationToken ct) =>
+            service.Login(request, ct, httpContext)).AllowAnonymous();
+        group.MapPost("/refresh", (RefreshRequest? request, AuthService service, HttpContext httpContext, CancellationToken ct) =>
+            service.Refresh(request, ct, httpContext)).AllowAnonymous();
+        group.MapPost("/logout", (ClaimsPrincipal principal, AuthService service, HttpContext httpContext, CancellationToken ct) =>
+            service.Logout(principal, ct, httpContext)).RequireAuthorization();
         group.MapPost("/verify-contact", (VerifyEmailRequest request, AuthService service, CancellationToken ct) =>
             service.VerifyEmail(request, ct)).AllowAnonymous();
-        group.MapPost("/logout-all", (ClaimsPrincipal principal, AuthService service, CancellationToken ct) =>
-            service.LogoutAll(principal, ct)).RequireAuthorization();
+        group.MapPost("/logout-all", (ClaimsPrincipal principal, AuthService service, HttpContext httpContext, CancellationToken ct) =>
+            service.LogoutAll(principal, ct, httpContext)).RequireAuthorization();
         group.MapPost("/change-password", (ClaimsPrincipal principal, ChangePasswordRequest request, AuthService service, CancellationToken ct) =>
             service.ChangePassword(principal, request, ct)).RequireAuthorization();
         group.AddEndpointFilter(async (context, next) =>

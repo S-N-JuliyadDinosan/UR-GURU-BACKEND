@@ -18,7 +18,10 @@ public sealed record CreateDemoRequest(string Title, string Description, int Dur
     string ContentType, long FileSizeBytes, bool RightsDeclared, string RightsEvidence);
 public sealed record CreateDemoResponse(Guid Id, string ProcessingStatus, DateTimeOffset UploadExpiresAtUtc,
     string UploadPath);
-public sealed record CompleteDemoResponse(Guid Id, string ProcessingStatus, string ModerationStatus);
+public sealed record TeacherDemoDto(Guid Id, Guid ClassOfferingId, string Title, string Description,
+    int DurationSeconds, string ProcessingStatus, string ModerationStatus, string? RejectionReason,
+    DateTimeOffset? PublishedAtUtc, DateTimeOffset? ReviewedAtUtc, DateTimeOffset CreatedAtUtc);
+public sealed record CompleteDemoResponse(Guid Id, string ProcessingStatus, string ModerationStatus, TeacherDemoDto Demo);
 public sealed record PlaybackResponse(string Url, DateTimeOffset ExpiresAtUtc);
 
 public static class DemoEndpoints
@@ -35,6 +38,8 @@ public static class DemoEndpoints
         teacher.MapPost("/classes/{classId:guid}/demos", Create)
             .Accepts<CreateDemoRequest>("application/json").Produces<CreateDemoResponse>(201)
             .ProducesProblem(400).Produces(401).Produces(403).Produces(404).ProducesProblem(503);
+        teacher.MapGet("/classes/{classId:guid}/demos", ListOwn)
+            .Produces<IReadOnlyList<TeacherDemoDto>>(200).Produces(401).Produces(403).Produces(404);
         teacher.MapPut("/demos/{demoId:guid}/upload", Upload)
             .Produces(204).ProducesProblem(400).Produces(401)
             .Produces(403).Produces(404).ProducesProblem(409).ProducesProblem(413)
@@ -152,7 +157,7 @@ public static class DemoEndpoints
         var demo = await db.DemoVideos.SingleOrDefaultAsync(d => d.Id == demoId && d.TeacherProfileId == owner, ct);
         if (demo is null) return Results.NotFound();
         if (demo.ProcessingStatus == DemoVideoProcessingStatus.Processing)
-            return Results.Ok(new CompleteDemoResponse(demo.Id, "Processing", "Pending"));
+            return Results.Ok(Completed(demo));
         if (demo.ProcessingStatus != DemoVideoProcessingStatus.Uploading ||
             demo.UploadedAtUtc is null || demo.UploadExpiresAtUtc <= DateTimeOffset.UtcNow)
             return Results.Problem(statusCode: 409, title: "Upload incomplete or expired");
@@ -167,7 +172,31 @@ public static class DemoEndpoints
         // No scanner or transcoder is configured. Processing remains pending and cannot be published.
         demo.ProcessingStatus = DemoVideoProcessingStatus.Processing;
         await db.SaveChangesAsync(ct);
-        return Results.Ok(new CompleteDemoResponse(demo.Id, "Processing", "Pending"));
+        return Results.Ok(Completed(demo));
+    }
+
+    private static CompleteDemoResponse Completed(DemoVideo demo) => new(demo.Id,
+        demo.ProcessingStatus.ToString(), demo.ModerationStatus.ToString(),
+        new TeacherDemoDto(demo.Id, demo.ClassOfferingId, demo.Title, demo.Description,
+            demo.DurationSeconds, demo.ProcessingStatus.ToString(), demo.ModerationStatus.ToString(),
+            demo.RejectionReason, demo.PublishedAtUtc, demo.ReviewedAtUtc, demo.CreatedAtUtc));
+
+    private static async Task<IResult> ListOwn(Guid classId, ClaimsPrincipal principal, URGuruDbContext db, HttpContext http, CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        var teacherId = await Owner(principal, db, ct);
+        if (teacherId is null) return Results.Forbid();
+        var ownsClass = await db.ClassOfferings.AsNoTracking().AnyAsync(c => c.Id == classId && c.TeacherProfileId == teacherId.Value, ct);
+        if (!ownsClass) return Results.NotFound();
+        var rows = await db.DemoVideos.AsNoTracking()
+            .Where(d => d.ClassOfferingId == classId && d.TeacherProfileId == teacherId.Value)
+            .OrderByDescending(d => d.CreatedAtUtc)
+            .Take(50)
+            .Select(d => new TeacherDemoDto(d.Id, d.ClassOfferingId, d.Title, d.Description,
+                d.DurationSeconds, d.ProcessingStatus.ToString(), d.ModerationStatus.ToString(),
+                d.RejectionReason, d.PublishedAtUtc, d.ReviewedAtUtc, d.CreatedAtUtc))
+            .ToArrayAsync(ct);
+        return Results.Ok(rows);
     }
 
     private static async Task<IResult> List(Guid classId, URGuruDbContext db, HttpContext http, CancellationToken ct)
