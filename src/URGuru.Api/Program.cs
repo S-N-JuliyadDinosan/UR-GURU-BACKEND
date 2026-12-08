@@ -16,6 +16,7 @@ using URGuru.Api.Curriculum;
 using URGuru.Api.Classes;
 using URGuru.Api.Discovery;
 using URGuru.Api.Demos;
+using URGuru.Api.DemoSeeders;
 using URGuru.Api.Resources;
 using URGuru.Api.Community;
 using URGuru.Api.Notifications;
@@ -49,6 +50,12 @@ using URGuru.Modules.Safeguarding;
 using URGuru.Modules.Community;
 
 var builder = WebApplication.CreateBuilder(args);
+
+if (builder.Environment.IsDevelopment() &&
+    string.Equals(Environment.GetEnvironmentVariable("URGURU_DEMO_MODE"), "true", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Configuration.AddJsonFile("appsettings.Demo.json", optional: true, reloadOnChange: false);
+}
 
 // The Windows Event Log provider can fail requests under non-admin development accounts.
 // Console/debug logging keeps local diagnostics available without requiring Event Log access.
@@ -145,6 +152,25 @@ builder.Services.AddScoped<AdminReadService>();
 builder.Services.AddSingleton(
     builder.Configuration.GetSection(AdminBootstrapOptions.SectionName).Get<AdminBootstrapOptions>() ?? new AdminBootstrapOptions());
 builder.Services.AddScoped<AdminBootstrapService>();
+builder.Services.Configure<DemoSeedOptions>(builder.Configuration.GetSection(DemoSeedOptions.SectionName));
+builder.Services.AddScoped<AdminDemoSeeder>();
+builder.Services.AddScoped<TeacherDemoSeeder>();
+builder.Services.AddScoped<StudentDemoSeeder>();
+builder.Services.AddScoped<ClassDemoSeeder>();
+builder.Services.AddScoped<BatchDemoSeeder>();
+builder.Services.AddScoped<PaymentDemoSeeder>();
+builder.Services.AddScoped<EnrollmentDemoSeeder>();
+builder.Services.AddScoped<RefundDemoSeeder>();
+builder.Services.AddScoped<EarningsDemoSeeder>();
+builder.Services.AddScoped<PayoutDemoSeeder>();
+builder.Services.AddScoped<LiveSessionDemoSeeder>();
+builder.Services.AddScoped<AttendanceDemoSeeder>();
+builder.Services.AddScoped<ResourceDemoSeeder>();
+builder.Services.AddScoped<XactDemoSeeder>();
+builder.Services.AddScoped<AssignmentDemoSeeder>();
+builder.Services.AddScoped<NotificationDemoSeeder>();
+builder.Services.AddScoped<AuditDemoSeeder>();
+builder.Services.AddScoped<DemoDataSeeder>();
 builder.Services.AddScoped<CommunityService>();
 builder.Services.AddScoped<CommunityLiveUpdates>();
 builder.Services.AddScoped<NotificationService>();
@@ -487,6 +513,12 @@ if (app.Environment.IsDevelopment())
 if (AdminCliRunner.IsAdminCommand(args))
 {
     Environment.ExitCode = await AdminCliRunner.RunAsync(app.Services, args);
+    return;
+}
+
+if (DemoSeedCli.IsDemoSeedCommand(args))
+{
+    Environment.ExitCode = await DemoSeedCli.RunAsync(app.Services, args);
     return;
 }
 
