@@ -669,7 +669,8 @@ public sealed class LiveSessionService(
             ParticipantRoleLabel: role,
             CanPublish: true,
             CanSubscribe: true,
-            CanPublishSources: publishSources));
+            CanPublishSources: publishSources,
+            ParticipantName: user.FullName));
 
         return Results.Ok(new JoinLiveSessionResponse(
             ProviderName: "LiveKit",

@@ -48,3 +48,18 @@ public sealed class CommercePolicyOptions
             ? ApprovedRefundTermsText.Trim()
             : "Manual full-refund requests require Finance/Operations review and external settlement; formal refund window and partial-refund terms remain pending approval (OD-04).";
 }
+
+public sealed class PaymentSimulationOptions
+{
+    public const string SectionName = "PaymentSimulation";
+
+    /// <summary>
+    /// Disabled by default. Must be explicitly enabled in Development alongside a local SQL Server database allowlist match.
+    /// </summary>
+    public bool Enabled { get; set; } = false;
+
+    /// <summary>
+    /// Exact local database names permitted for Development-only checkout payment simulation.
+    /// </summary>
+    public string[] AllowedDatabaseNames { get; set; } = [];
+}

@@ -42,7 +42,8 @@ public sealed record CheckoutOrderDetailResponse(
     Guid? LatestPaymentId,
     string? LatestPaymentStatus,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset? PaidAtUtc);
+    DateTimeOffset? PaidAtUtc,
+    bool LocalSimulationAvailable = false);
 
 public sealed record InitiatePaymentRequest(
     string? IdempotencyKey = null,
@@ -90,7 +91,8 @@ public sealed record PaymentStatusResponse(
     string? StatusMessage,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset? VerifiedAtUtc,
-    DateTimeOffset? ReservationExpiresAtUtc);
+    DateTimeOffset? ReservationExpiresAtUtc,
+    bool IsSimulated = false);
 
 public sealed record StudentPaymentHistoryItemDto(
     Guid OrderId,
@@ -138,7 +140,8 @@ public sealed record PaymentReceiptResponse(
     string PaymentStatus,
     string OrderStatus,
     DateTimeOffset PaidAtUtc,
-    DateTimeOffset IssuedAtUtc);
+    DateTimeOffset IssuedAtUtc,
+    bool IsSimulated = false);
 
 public sealed record CreateStudentRefundRequest(
     Guid PaymentId,

@@ -56,11 +56,23 @@ public sealed class LiveKitAdapterTests
         var video = root.GetProperty("video");
         Assert.Equal("urguru-session-1234", video.GetProperty("room").GetString());
         Assert.True(video.GetProperty("roomJoin").GetBoolean());
+        Assert.True(video.GetProperty("canPublishData").GetBoolean());
         Assert.False(video.GetProperty("roomRecord").GetBoolean());
         Assert.False(video.GetProperty("roomAdmin").GetBoolean());
+
+        var namedResult = provider.CreateJoinToken(new LiveJoinTokenRequest(
+            RoomName: "urguru-session-1234",
+            ParticipantIdentity: "t_jackyy",
+            ParticipantRoleLabel: "Teacher",
+            CanPublish: true,
+            CanSubscribe: true,
+            CanPublishSources: ["camera", "microphone", "screen_share"],
+            ParticipantName: "Jackyy"));
+        var namedPayloadJson = Encoding.UTF8.GetString(LiveKitJwtHelper.Base64UrlDecode(namedResult.Token.Split('.')[1]));
+        using var namedDoc = JsonDocument.Parse(namedPayloadJson);
+        Assert.Equal("Jackyy", namedDoc.RootElement.GetProperty("name").GetString());
         Assert.True(video.GetProperty("canPublish").GetBoolean());
         Assert.True(video.GetProperty("canSubscribe").GetBoolean());
-        Assert.False(video.GetProperty("canPublishData").GetBoolean());
 
         var sources = video.GetProperty("canPublishSources").EnumerateArray().Select(x => x.GetString()!).ToArray();
         Assert.Equal(["camera", "microphone"], sources);

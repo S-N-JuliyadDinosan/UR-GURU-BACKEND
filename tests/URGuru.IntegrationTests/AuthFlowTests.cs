@@ -523,7 +523,8 @@ public sealed class AuthFlowTests
     }
 
     internal sealed class AuthHost(string? sqlConnection = null,
-        Action<IServiceCollection>? customizeServices = null) : WebApplicationFactory<Program>
+        Action<IServiceCollection>? customizeServices = null,
+        Action<IWebHostBuilder>? configureWebHost = null) : WebApplicationFactory<Program>
     {
         public TestEmailSender Email { get; } = new();
         public TestTimeProvider Clock { get; } = new();
@@ -542,6 +543,7 @@ public sealed class AuthFlowTests
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
+            configureWebHost?.Invoke(builder);
             builder.ConfigureLogging(logging => logging.ClearProviders());
             builder.ConfigureTestServices(services =>
             {

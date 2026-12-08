@@ -96,6 +96,21 @@ public static class PaymentEndpoints
         .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
         .WithSummary("Initiate PayHere Hosted Checkout session using stored order amount (MVP-07-003)");
 
+        api.MapPost("/payments/{orderId:guid}/simulate", (
+            Guid orderId,
+            ClaimsPrincipal principal,
+            HttpContext httpContext,
+            PaymentService service,
+            CancellationToken ct) =>
+            service.SimulateLocalPaymentAsync(orderId, principal, httpContext, ct))
+            .RequireAuthorization(AuthorizationPolicies.StudentOnly)
+            .Produces<PaymentStatusResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithSummary("Simulate a successful local demo payment in Development when explicitly enabled");
+
         // MVP-07-004
         api.MapPost("/payments/gateway/webhook", (
             HttpContext httpContext,

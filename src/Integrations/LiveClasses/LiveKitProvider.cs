@@ -62,15 +62,19 @@ public sealed class LiveKitProvider : ILiveVideoProvider
             RoomRecord = false,
             CanPublish = request.CanPublish,
             CanSubscribe = request.CanSubscribe,
-            CanPublishData = false,
+            CanPublishData = true,
             CanPublishSources = request.CanPublishSources.ToArray()
         };
+
+        var displayName = string.IsNullOrWhiteSpace(request.ParticipantName)
+            ? request.ParticipantRoleLabel
+            : request.ParticipantName.Trim();
 
         var token = LiveKitJwtHelper.CreateAccessToken(
             _options.ApiKey,
             _options.ApiSecret,
             request.ParticipantIdentity,
-            request.ParticipantRoleLabel,
+            displayName,
             nowUtc.AddSeconds(-5),
             expiresAtUtc,
             grant);
@@ -168,7 +172,7 @@ public sealed class LiveKitProvider : ILiveVideoProvider
             {
                 can_publish = canPublish,
                 can_subscribe = canSubscribe,
-                can_publish_data = false,
+                can_publish_data = true,
                 can_publish_sources = canPublishSources.ToArray()
             }
         };

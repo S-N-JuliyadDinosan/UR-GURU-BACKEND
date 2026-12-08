@@ -97,7 +97,8 @@ public sealed record LiveJoinTokenRequest(
     bool CanPublish,
     bool CanSubscribe,
     IReadOnlyCollection<string> CanPublishSources,
-    TimeSpan? TtlOverride = null);
+    TimeSpan? TtlOverride = null,
+    string? ParticipantName = null);
 
 public sealed record LiveJoinTokenResult(
     string Token,
