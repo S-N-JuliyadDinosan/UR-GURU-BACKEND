@@ -501,6 +501,7 @@ app.MapClassEndpoints();
 app.MapDiscoveryEndpoints();
 app.MapDemoEndpoints();
 app.MapResourceEndpoints();
+app.MapCatalogResourceEndpoints();
 app.MapCommunityEndpoints();
 app.MapNotificationEndpoints();
 URGuru.Api.Support.SupportEndpoints.MapSupportEndpoints(app);
