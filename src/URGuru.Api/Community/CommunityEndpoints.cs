@@ -23,22 +23,35 @@ public static class CommunityEndpoints
             return await next(context);
         });
 
-        // MVP-15-001: List subject discussion posts
+        // MVP-15-001: List discussion posts (optional streamId and/or subjectId)
         communityGroup.MapGet("/posts", (
-            Guid subjectId,
+            Guid? streamId,
+            Guid? subjectId,
             int? page,
             int? pageSize,
             CommunityService service,
             CancellationToken ct) =>
-            service.GetPostsAsync(subjectId, page, pageSize, ct))
+            service.GetPostsAsync(streamId, subjectId, page, pageSize, ct))
             .RequireAuthorization(StudentOrTeacherPolicy)
             .Produces<CommunityPagedResult<ForumPostSummaryResponse>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .WithSummary("List subject discussion posts")
-            .WithDescription("Returns a bounded paged list of active discussion posts filtered by active A/L subject.");
+            .WithSummary("List discussion posts")
+            .WithDescription("Returns a bounded paged list of active discussion posts across all eligible subjects or filtered by active streamId and/or subjectId.");
+
+        // Active streams and subject mappings for forum filter dropdowns
+        communityGroup.MapGet("/filters", (
+            CommunityService service,
+            CancellationToken ct) =>
+            service.GetFilterOptionsAsync(ct))
+            .RequireAuthorization(StudentOrTeacherPolicy)
+            .Produces<ForumFilterOptionsResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .WithSummary("List forum stream and subject filter options")
+            .WithDescription("Returns active A/L streams and active subjects with their stream mappings for forum filtering.");
 
         // MVP-15-002: Create post / question
         communityGroup.MapPost("/posts", (

@@ -36,7 +36,27 @@ public sealed record ForumPostSummaryResponse(
     bool IsTeacherVerified,
     int ActiveCommentCount,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset? UpdatedAtUtc
+    DateTimeOffset? UpdatedAtUtc,
+    string SubjectName = "",
+    string SubjectCode = ""
+);
+
+public sealed record ForumFilterStreamResponse(
+    Guid Id,
+    string Code,
+    string Name
+);
+
+public sealed record ForumFilterSubjectResponse(
+    Guid Id,
+    string Code,
+    string Name,
+    IReadOnlyList<Guid> StreamIds
+);
+
+public sealed record ForumFilterOptionsResponse(
+    IReadOnlyList<ForumFilterStreamResponse> Streams,
+    IReadOnlyList<ForumFilterSubjectResponse> Subjects
 );
 
 public sealed record ForumCommentResponse(

@@ -900,4 +900,176 @@ public sealed class CommunityTests
         Assert.Single(actionedPage.Items);
         Assert.Equal("Actioned", actionedPage.Items[0].ReportStatus);
     }
+
+    [Fact]
+    public async Task Forum_filters_and_posts_support_unfiltered_stream_subject_combined_dedup_pagination_and_validation()
+    {
+        using var host = new AuthFlowTests.AuthHost();
+        using var client = CreateClient(host);
+
+        var (_, studentToken) = await CreateUserWithRoleAsync(host, client, "feed-student@example.test", UserRoles.Student, "Feed Student");
+        var (_, adminToken) = await CreateUserWithRoleAsync(host, client, "feed-admin@example.test", UserRoles.Admin, "Feed Admin");
+
+        Guid bioStreamId, mathsStreamId, bioSubId, chemSubId, cmathSubId;
+        Guid hiddenPostId, postBioId, postChem1Id, postChem2Id, postCmathId;
+
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<URGuruDbContext>();
+            var studentUser = await db.Users.SingleAsync(u => u.Email == "feed-student@example.test");
+
+            var bioStream = new URGuru.Modules.Catalog.Domain.Stream { Id = Guid.NewGuid(), Code = "BIO", Name = "Biological Science", IsActive = true };
+            var mathsStream = new URGuru.Modules.Catalog.Domain.Stream { Id = Guid.NewGuid(), Code = "MATHS", Name = "Physical Science (Maths)", IsActive = true };
+            var inactiveStream = new URGuru.Modules.Catalog.Domain.Stream { Id = Guid.NewGuid(), Code = "OLD", Name = "Inactive Stream", IsActive = false };
+            db.Streams.AddRange(bioStream, mathsStream, inactiveStream);
+
+            var bioSub = new Subject { Id = Guid.NewGuid(), Code = "BIO", Name = "Biology", IsActive = true };
+            var chemSub = new Subject { Id = Guid.NewGuid(), Code = "CHEM", Name = "Chemistry", IsActive = true };
+            var cmathSub = new Subject { Id = Guid.NewGuid(), Code = "CMATH", Name = "Combined Mathematics", IsActive = true };
+            db.Subjects.AddRange(bioSub, chemSub, cmathSub);
+
+            // Chemistry belongs to BOTH BIO and MATHS streams
+            db.StreamSubjects.AddRange(
+                new StreamSubject { StreamId = bioStream.Id, SubjectId = bioSub.Id, IsMandatory = true },
+                new StreamSubject { StreamId = bioStream.Id, SubjectId = chemSub.Id, IsMandatory = true },
+                new StreamSubject { StreamId = mathsStream.Id, SubjectId = chemSub.Id, IsMandatory = true },
+                new StreamSubject { StreamId = mathsStream.Id, SubjectId = cmathSub.Id, IsMandatory = true }
+            );
+
+            var baseTime = new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+            var p1 = new ForumPost
+            {
+                Id = Guid.NewGuid(),
+                SubjectId = bioSub.Id,
+                AuthorUserId = studentUser.Id,
+                Title = "Bio Question",
+                Content = "Cell division question",
+                Status = ForumStatus.Active,
+                CreatedAtUtc = baseTime
+            };
+            var p2 = new ForumPost
+            {
+                Id = Guid.NewGuid(),
+                SubjectId = chemSub.Id,
+                AuthorUserId = studentUser.Id,
+                Title = "Chem Question 1",
+                Content = "Shared subject post 1",
+                Status = ForumStatus.Active,
+                CreatedAtUtc = baseTime.AddMinutes(1)
+            };
+            var p3 = new ForumPost
+            {
+                Id = Guid.NewGuid(),
+                SubjectId = cmathSub.Id,
+                AuthorUserId = studentUser.Id,
+                Title = "Maths Question",
+                Content = "Integration question",
+                Status = ForumStatus.Active,
+                CreatedAtUtc = baseTime.AddMinutes(2)
+            };
+            var p4 = new ForumPost
+            {
+                Id = Guid.NewGuid(),
+                SubjectId = chemSub.Id,
+                AuthorUserId = studentUser.Id,
+                Title = "Chem Question 2",
+                Content = "Newest shared subject post",
+                Status = ForumStatus.Active,
+                CreatedAtUtc = baseTime.AddMinutes(3)
+            };
+            var hidden = new ForumPost
+            {
+                Id = Guid.NewGuid(),
+                SubjectId = bioSub.Id,
+                AuthorUserId = studentUser.Id,
+                Title = "Hidden Bio Question",
+                Content = "Should not appear",
+                Status = ForumStatus.Hidden,
+                CreatedAtUtc = baseTime.AddMinutes(4)
+            };
+            db.ForumPosts.AddRange(p1, p2, p3, p4, hidden);
+            await db.SaveChangesAsync();
+
+            bioStreamId = bioStream.Id;
+            mathsStreamId = mathsStream.Id;
+            bioSubId = bioSub.Id;
+            chemSubId = chemSub.Id;
+            cmathSubId = cmathSub.Id;
+            postBioId = p1.Id;
+            postChem1Id = p2.Id;
+            postCmathId = p3.Id;
+            postChem2Id = p4.Id;
+            hiddenPostId = hidden.Id;
+        }
+
+        // Admin cannot access student/teacher forum filters
+        SetAuth(client, adminToken);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/community/filters")).StatusCode);
+
+        // Student loads filter options
+        SetAuth(client, studentToken);
+        var filtersRes = await client.GetAsync("/api/v1/community/filters");
+        Assert.Equal(HttpStatusCode.OK, filtersRes.StatusCode);
+        var filters = (await filtersRes.Content.ReadFromJsonAsync<ForumFilterOptionsResponse>())!;
+        Assert.Contains(filters.Streams, s => s.Id == bioStreamId);
+        Assert.Contains(filters.Streams, s => s.Id == mathsStreamId);
+        Assert.DoesNotContain(filters.Streams, s => s.Code == "OLD");
+        Assert.Contains(filters.Subjects, s => s.Id == bioSubId);
+        Assert.Contains(filters.Subjects, s => s.Id == chemSubId);
+        Assert.Contains(filters.Subjects, s => s.Id == cmathSubId);
+        var chemOption = filters.Subjects.Single(s => s.Id == chemSubId);
+        Assert.Contains(bioStreamId, chemOption.StreamIds);
+        Assert.Contains(mathsStreamId, chemOption.StreamIds);
+
+        // 1. No filters -> all 4 active posts, deduplicated, newest-first, hidden excluded, with subject metadata
+        var allRes = await client.GetAsync("/api/v1/community/posts");
+        Assert.Equal(HttpStatusCode.OK, allRes.StatusCode);
+        var allPage = (await allRes.Content.ReadFromJsonAsync<CommunityPagedResult<ForumPostSummaryResponse>>())!;
+        Assert.Equal(4, allPage.TotalCount);
+        Assert.Equal([postChem2Id, postCmathId, postChem1Id, postBioId], allPage.Items.Select(i => i.Id).ToArray());
+        Assert.DoesNotContain(allPage.Items, i => i.Id == hiddenPostId);
+        Assert.Equal("Chemistry", allPage.Items[0].SubjectName);
+        Assert.Equal("CHEM", allPage.Items[0].SubjectCode);
+
+        // 2. Pagination across unfiltered feed
+        var p1Res = await client.GetAsync("/api/v1/community/posts?page=1&pageSize=2");
+        var p1Page = (await p1Res.Content.ReadFromJsonAsync<CommunityPagedResult<ForumPostSummaryResponse>>())!;
+        Assert.Equal(4, p1Page.TotalCount);
+        Assert.Equal(2, p1Page.TotalPages);
+        Assert.Equal([postChem2Id, postCmathId], p1Page.Items.Select(i => i.Id).ToArray());
+
+        var p2Res = await client.GetAsync("/api/v1/community/posts?page=2&pageSize=2");
+        var p2Page = (await p2Res.Content.ReadFromJsonAsync<CommunityPagedResult<ForumPostSummaryResponse>>())!;
+        Assert.Equal([postChem1Id, postBioId], p2Page.Items.Select(i => i.Id).ToArray());
+
+        // 3. Stream only -> BIO stream includes Biology + shared Chemistry (3 posts)
+        var bioStreamRes = await client.GetAsync($"/api/v1/community/posts?streamId={bioStreamId}");
+        var bioStreamPage = (await bioStreamRes.Content.ReadFromJsonAsync<CommunityPagedResult<ForumPostSummaryResponse>>())!;
+        Assert.Equal(3, bioStreamPage.TotalCount);
+        Assert.Equal([postChem2Id, postChem1Id, postBioId], bioStreamPage.Items.Select(i => i.Id).ToArray());
+
+        // 4. Subject only -> Chemistry (2 posts)
+        var chemSubRes = await client.GetAsync($"/api/v1/community/posts?subjectId={chemSubId}");
+        var chemSubPage = (await chemSubRes.Content.ReadFromJsonAsync<CommunityPagedResult<ForumPostSummaryResponse>>())!;
+        Assert.Equal(2, chemSubPage.TotalCount);
+        Assert.Equal([postChem2Id, postChem1Id], chemSubPage.Items.Select(i => i.Id).ToArray());
+
+        // 5. Combined valid stream + matching subject -> intersection
+        var combinedRes = await client.GetAsync($"/api/v1/community/posts?streamId={mathsStreamId}&subjectId={chemSubId}");
+        var combinedPage = (await combinedRes.Content.ReadFromJsonAsync<CommunityPagedResult<ForumPostSummaryResponse>>())!;
+        Assert.Equal(2, combinedPage.TotalCount);
+
+        // 6. Combined valid stream + non-member subject -> 200 OK empty intersection
+        var mismatchRes = await client.GetAsync($"/api/v1/community/posts?streamId={bioStreamId}&subjectId={cmathSubId}");
+        Assert.Equal(HttpStatusCode.OK, mismatchRes.StatusCode);
+        var mismatchPage = (await mismatchRes.Content.ReadFromJsonAsync<CommunityPagedResult<ForumPostSummaryResponse>>())!;
+        Assert.Empty(mismatchPage.Items);
+        Assert.Equal(0, mismatchPage.TotalCount);
+
+        // 7. Validation: malformed GUID -> 400, empty GUID -> 400, unknown GUID -> 404
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/community/posts?streamId=not-a-guid")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync($"/api/v1/community/posts?streamId={Guid.Empty}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/community/posts?streamId={Guid.NewGuid()}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/community/posts?subjectId={Guid.NewGuid()}")).StatusCode);
+    }
 }

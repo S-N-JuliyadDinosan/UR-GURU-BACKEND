@@ -28,35 +28,111 @@ public sealed class CommunityService(
 
     private sealed record AuthorAttribution(string DisplayName, string Role, bool IsTeacherVerified);
 
+    public async Task<IResult> GetFilterOptionsAsync(CancellationToken ct)
+    {
+        var streams = await db.Streams.AsNoTracking()
+            .Where(s => s.IsActive)
+            .OrderBy(s => s.Name)
+            .ThenBy(s => s.Id)
+            .Select(s => new ForumFilterStreamResponse(s.Id, s.Code, s.Name))
+            .ToListAsync(ct);
+
+        var activeStreamIds = streams.Select(s => s.Id).ToHashSet();
+
+        var rawSubjects = await db.Subjects.AsNoTracking()
+            .Where(s => s.IsActive)
+            .OrderBy(s => s.Name)
+            .ThenBy(s => s.Id)
+            .Select(s => new
+            {
+                s.Id,
+                s.Code,
+                s.Name,
+                StreamIds = s.StreamSubjects
+                    .Where(ss => activeStreamIds.Contains(ss.StreamId))
+                    .Select(ss => ss.StreamId)
+                    .ToList()
+            })
+            .ToListAsync(ct);
+
+        var subjects = rawSubjects
+            .Select(s => new ForumFilterSubjectResponse(s.Id, s.Code, s.Name, s.StreamIds))
+            .ToList();
+
+        return Results.Ok(new ForumFilterOptionsResponse(streams, subjects));
+    }
+
     public async Task<IResult> GetPostsAsync(
-        Guid subjectId,
+        Guid? streamId,
+        Guid? subjectId,
         int? page,
         int? pageSize,
         CancellationToken ct)
     {
-        if (subjectId == Guid.Empty)
+        if (streamId.HasValue)
         {
-            return Results.Problem(
-                statusCode: StatusCodes.Status400BadRequest,
-                title: "Bad Request",
-                detail: "SubjectId is required.");
+            if (streamId.Value == Guid.Empty)
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status400BadRequest,
+                    title: "Bad Request",
+                    detail: "StreamId must not be empty.");
+            }
+
+            var streamExists = await db.Streams.AsNoTracking()
+                .AnyAsync(s => s.Id == streamId.Value && s.IsActive, ct);
+            if (!streamExists)
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status404NotFound,
+                    title: "Not Found",
+                    detail: "Stream not found or inactive.");
+            }
         }
 
-        var subjectExists = await db.Subjects.AsNoTracking()
-            .AnyAsync(s => s.Id == subjectId && s.IsActive, ct);
-        if (!subjectExists)
+        if (subjectId.HasValue)
         {
-            return Results.Problem(
-                statusCode: StatusCodes.Status404NotFound,
-                title: "Not Found",
-                detail: "Subject not found or inactive.");
+            if (subjectId.Value == Guid.Empty)
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status400BadRequest,
+                    title: "Bad Request",
+                    detail: "SubjectId must not be empty.");
+            }
+
+            var subjectExists = await db.Subjects.AsNoTracking()
+                .AnyAsync(s => s.Id == subjectId.Value && s.IsActive, ct);
+            if (!subjectExists)
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status404NotFound,
+                    title: "Not Found",
+                    detail: "Subject not found or inactive.");
+            }
         }
 
         int actualPage = page is null or < 1 ? 1 : page.Value;
         int actualPageSize = pageSize is null or < 1 ? 20 : Math.Min(pageSize.Value, 100);
 
         var query = db.ForumPosts.AsNoTracking()
-            .Where(p => p.SubjectId == subjectId && p.Status == ForumStatus.Active);
+            .Where(p => p.Status == ForumStatus.Active
+                     && db.Subjects.Any(s => s.Id == p.SubjectId && s.IsActive));
+
+        if (streamId.HasValue)
+        {
+            var targetStreamId = streamId.Value;
+            query = query.Where(p =>
+                db.StreamSubjects.Any(ss =>
+                    ss.StreamId == targetStreamId &&
+                    ss.SubjectId == p.SubjectId &&
+                    ss.Stream.IsActive));
+        }
+
+        if (subjectId.HasValue)
+        {
+            var targetSubjectId = subjectId.Value;
+            query = query.Where(p => p.SubjectId == targetSubjectId);
+        }
 
         int totalCount = await query.CountAsync(ct);
         int totalPages = (int)Math.Ceiling(totalCount / (double)actualPageSize);
@@ -79,6 +155,12 @@ public sealed class CommunityService(
         }
 
         var postIds = posts.Select(p => p.Id).ToList();
+        var postSubjectIds = posts.Select(p => p.SubjectId).Distinct().ToList();
+
+        var subjectLookup = await db.Subjects.AsNoTracking()
+            .Where(s => postSubjectIds.Contains(s.Id))
+            .Select(s => new { s.Id, s.Name, s.Code })
+            .ToDictionaryAsync(s => s.Id, ct);
 
         // Count active comments in one query
         var commentCounts = await db.ForumComments.AsNoTracking()
@@ -94,6 +176,7 @@ public sealed class CommunityService(
         {
             authorAttributions.TryGetValue(p.AuthorUserId, out var author);
             commentCounts.TryGetValue(p.Id, out var commentCount);
+            subjectLookup.TryGetValue(p.SubjectId, out var subject);
             return new ForumPostSummaryResponse(
                 Id: p.Id,
                 SubjectId: p.SubjectId,
@@ -104,7 +187,9 @@ public sealed class CommunityService(
                 IsTeacherVerified: author?.IsTeacherVerified ?? false,
                 ActiveCommentCount: commentCount,
                 CreatedAtUtc: p.CreatedAtUtc,
-                UpdatedAtUtc: p.UpdatedAtUtc);
+                UpdatedAtUtc: p.UpdatedAtUtc,
+                SubjectName: subject?.Name ?? string.Empty,
+                SubjectCode: subject?.Code ?? string.Empty);
         }).ToList();
 
         return Results.Ok(new CommunityPagedResult<ForumPostSummaryResponse>(
@@ -137,9 +222,11 @@ public sealed class CommunityService(
                 detail: "SubjectId is required.");
         }
 
-        var subjectExists = await db.Subjects.AsNoTracking()
-            .AnyAsync(s => s.Id == request.SubjectId && s.IsActive, ct);
-        if (!subjectExists)
+        var subject = await db.Subjects.AsNoTracking()
+            .Where(s => s.Id == request.SubjectId && s.IsActive)
+            .Select(s => new { s.Id, s.Name, s.Code })
+            .FirstOrDefaultAsync(ct);
+        if (subject is null)
         {
             return Results.Problem(
                 statusCode: StatusCodes.Status400BadRequest,
@@ -195,7 +282,9 @@ public sealed class CommunityService(
             IsTeacherVerified: author?.IsTeacherVerified ?? false,
             ActiveCommentCount: 0,
             CreatedAtUtc: post.CreatedAtUtc,
-            UpdatedAtUtc: null);
+            UpdatedAtUtc: null,
+            SubjectName: subject.Name,
+            SubjectCode: subject.Code);
 
         return Results.Created($"/api/v1/community/posts/{post.Id}", response);
     }
