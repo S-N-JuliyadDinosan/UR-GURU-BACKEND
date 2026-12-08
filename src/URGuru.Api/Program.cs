@@ -1,4 +1,5 @@
 using System.Text;
+using URGuru.Api.Ai;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -261,9 +262,18 @@ builder.Services.AddSingleton<IEmailNotificationSender>(services =>
         settings.Value.Enabled);
     return new SmtpIdentityEmailSender(settings);
 });
+builder.Services.Configure<GeminiOptions>(builder.Configuration.GetSection("Gemini"));
+builder.Services.AddHttpClient<GeminiChatService>(client => client.Timeout = TimeSpan.FromSeconds(45));
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("ai-chat", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirstValue("sub") ?? context.User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 6, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
+        }));
     options.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions
@@ -482,6 +492,7 @@ app.UseRateLimiter();
 // Process liveness probe.
 app.MapHealthChecks("/health/live");
 app.MapAuthEndpoints();
+app.MapAiChatEndpoints();
 app.MapUserEndpoints();
 app.MapStudentProfileEndpoints();
 app.MapCurriculumEndpoints();
