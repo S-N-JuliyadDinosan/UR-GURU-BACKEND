@@ -2,6 +2,7 @@ using System.Data;
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using URGuru.Api.Persistence;
@@ -23,8 +24,12 @@ public sealed class PaymentService(
     IOptions<CommercePolicyOptions> policyOptions,
     UserManager<ApplicationUser> userManager,
     TimeProvider clock,
-    ILogger<PaymentService> logger)
+    ILogger<PaymentService> logger,
+    IOptions<PaymentSimulationOptions>? simulationOptions = null,
+    IHostEnvironment? hostEnvironment = null,
+    IConfiguration? configuration = null)
 {
+    public const string LocalDemoProviderName = "LocalDemoSimulator";
     public const string AccountCashClearing = "CASH_CLEARING";
     public const string AccountTuitionGmvLiability = "TUITION_GMV_LIABILITY";
     public const string AccountPlatformCommissionRevenue = "PLATFORM_COMMISSION_REVENUE";
@@ -730,6 +735,180 @@ public sealed class PaymentService(
             await ExpireSingleOrderHoldAsync(payment.Order, nowUtc, ct);
         }
 
+        return Results.Ok(await BuildPaymentStatusDtoAsync(payment, ct));
+    }
+
+    // Development-only local payment simulator: POST /api/v1/payments/{orderId}/simulate
+    public async Task<IResult> SimulateLocalPaymentAsync(
+        Guid orderId,
+        ClaimsPrincipal principal,
+        HttpContext httpContext,
+        CancellationToken ct)
+    {
+        if (!IsLocalSimulationAvailable())
+            return Results.NotFound();
+
+        var studentCtx = await ResolveActiveStudentAsync(principal, ct);
+        if (studentCtx is null)
+            return Results.Forbid();
+
+        await CheckoutGate.WaitAsync(ct);
+        try
+        {
+            await using var tx = db.Database.IsRelational()
+                ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct)
+                : null;
+
+            var nowUtc = clock.GetUtcNow();
+            var order = await db.Orders
+                .Include(o => o.Payments)
+                .Include(o => o.PricingPolicy)
+                .FirstOrDefaultAsync(o => o.Id == orderId, ct);
+
+            if (order is null)
+                return Problem(StatusCodes.Status404NotFound, "Order not found.");
+
+            if (order.StudentId != studentCtx.Value.Student.Id)
+                return Results.Forbid();
+
+            var completedPayment = order.Payments
+                .Where(p => p.Status == PaymentStatus.Completed)
+                .OrderByDescending(p => p.VerifiedAtUtc ?? p.CreatedAtUtc)
+                .FirstOrDefault();
+
+            if (order.Status == OrderStatus.Paid && completedPayment is not null)
+            {
+                if (tx is not null) await tx.CommitAsync(ct);
+                return Results.Ok(await BuildPaymentStatusDtoAsync(completedPayment, ct));
+            }
+
+            if (order.Status == OrderStatus.Pending && order.ExpiresAtUtc.HasValue && order.ExpiresAtUtc.Value <= nowUtc)
+            {
+                await ExpireSingleOrderHoldAsync(order, nowUtc, ct);
+                if (tx is not null) await tx.CommitAsync(ct);
+                return Problem(
+                    StatusCodes.Status409Conflict,
+                    "Order seat reservation has expired. Please reserve a new seat and start checkout again.");
+            }
+
+            if (order.Status != OrderStatus.Pending)
+            {
+                return Problem(
+                    StatusCodes.Status409Conflict,
+                    $"Payment cannot be simulated because order is in '{order.Status}' status.");
+            }
+
+            var reservation = await db.BatchSeatReservations
+                .FirstOrDefaultAsync(r => r.OrderId == order.Id && r.Status == SeatReservationStatus.Pending, ct);
+            if (reservation is null || reservation.ExpiresAtUtc <= nowUtc)
+            {
+                await ExpireSingleOrderHoldAsync(order, nowUtc, ct);
+                if (tx is not null) await tx.CommitAsync(ct);
+                return Problem(
+                    StatusCodes.Status409Conflict,
+                    "No active seat reservation exists for this order. Please reserve a new seat and try again.");
+            }
+
+            var demoTxId = $"DEMO-{nowUtc:yyyyMMdd}-{order.Id.ToString("N")[..6].ToUpperInvariant()}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
+            var payment = order.Payments
+                .Where(p => p.Status == PaymentStatus.Pending && p.ProviderName == LocalDemoProviderName)
+                .OrderByDescending(p => p.CreatedAtUtc)
+                .FirstOrDefault();
+
+            if (payment is null)
+            {
+                payment = new Payment
+                {
+                    Id = Guid.NewGuid(),
+                    OrderId = order.Id,
+                    ProviderName = LocalDemoProviderName,
+                    ProviderTransactionId = demoTxId,
+                    ProviderMethod = "SimulatedCard",
+                    Amount = order.Amount,
+                    CurrencyCode = order.CurrencyCode,
+                    Status = PaymentStatus.Pending,
+                    LastProviderStatusCode = 2,
+                    StatusMessage = "Simulated local demo payment (no money charged)",
+                    IdempotencyKey = $"sim-{order.Id:N}",
+                    CreatedAtUtc = nowUtc,
+                    UpdatedAtUtc = nowUtc
+                };
+                db.Payments.Add(payment);
+                order.Payments.Add(payment);
+            }
+            else
+            {
+                payment.ProviderTransactionId = demoTxId;
+                payment.ProviderMethod = "SimulatedCard";
+                payment.LastProviderStatusCode = 2;
+                payment.StatusMessage = "Simulated local demo payment (no money charged)";
+                payment.UpdatedAtUtc = nowUtc;
+            }
+
+            var payload = new PaymentNotificationPayload(
+                MerchantId: LocalDemoProviderName,
+                OrderId: order.Id.ToString("D"),
+                ProviderPaymentId: demoTxId,
+                Amount: order.Amount,
+                AmountRaw: order.Amount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
+                Currency: order.CurrencyCode,
+                StatusCode: 2,
+                Outcome: PaymentNotificationOutcome.Success,
+                Method: "SimulatedCard",
+                StatusMessage: "Simulated local demo payment (no money charged)",
+                CustomField1: payment.Id.ToString("D"),
+                CustomField2: order.StudentId.ToString("D"),
+                ProviderEventKey: $"sim-evt-{payment.Id:N}-{Guid.NewGuid():N}");
+
+            await ApplySuccessOutcomeAsync(order, payment, payload, httpContext.TraceIdentifier, nowUtc, ct);
+            var activated = order.Status == OrderStatus.Paid && payment.Status == PaymentStatus.Completed;
+
+            db.PaymentEvents.Add(new PaymentEvent
+            {
+                Id = Guid.NewGuid(),
+                PaymentId = payment.Id,
+                OrderId = order.Id,
+                ProviderName = LocalDemoProviderName,
+                ProviderEventId = payload.ProviderEventKey,
+                EventType = "SimulatedSuccess",
+                ProviderStatusCode = 2,
+                DiagnosticMessage = "Local development payment simulation (no money charged)",
+                ReceivedAtUtc = nowUtc,
+                ProcessedAtUtc = nowUtc,
+                ProcessingStatus = activated ? PaymentEventProcessingStatus.Processed : PaymentEventProcessingStatus.Failed
+            });
+
+            AddAudit(
+                studentCtx.Value.User.Id,
+                "LocalDemoPaymentSimulated",
+                "Order",
+                order.Id.ToString(),
+                "Completed Development-only simulated student checkout payment.",
+                null,
+                new { OrderId = order.Id, PaymentId = payment.Id, DemoTxId = demoTxId, payment.Amount, payment.CurrencyCode, Activated = activated },
+                httpContext.TraceIdentifier,
+                nowUtc);
+
+            await db.SaveChangesAsync(ct);
+            if (tx is not null) await tx.CommitAsync(ct);
+
+            if (!activated)
+            {
+                return Problem(
+                    StatusCodes.Status409Conflict,
+                    order.ReconciliationReason ?? "Batch is no longer eligible for enrollment.");
+            }
+
+            return Results.Ok(await BuildPaymentStatusDtoAsync(payment, ct));
+        }
+        finally
+        {
+            CheckoutGate.Release();
+        }
+    }
+
+    private async Task<PaymentStatusResponse> BuildPaymentStatusDtoAsync(Payment payment, CancellationToken ct)
+    {
         var batchInfo = await (
             from b in db.ClassBatches.AsNoTracking()
             join c in db.ClassOfferings.AsNoTracking() on b.ClassOfferingId equals c.Id
@@ -742,7 +921,7 @@ public sealed class PaymentService(
                                       e.StudentId == payment.Order.StudentId &&
                                       e.Status == EnrollmentStatus.Active, ct);
 
-        return Results.Ok(new PaymentStatusResponse(
+        return new PaymentStatusResponse(
             PaymentId: payment.Id,
             OrderId: payment.OrderId,
             BatchId: payment.Order.BatchId,
@@ -764,7 +943,49 @@ public sealed class PaymentService(
             StatusMessage: payment.StatusMessage,
             CreatedAtUtc: payment.CreatedAtUtc,
             VerifiedAtUtc: payment.VerifiedAtUtc,
-            ReservationExpiresAtUtc: payment.Order.ExpiresAtUtc));
+            ReservationExpiresAtUtc: payment.Order.ExpiresAtUtc,
+            IsSimulated: string.Equals(payment.ProviderName, LocalDemoProviderName, StringComparison.OrdinalIgnoreCase));
+    }
+
+    internal bool IsLocalSimulationAvailable()
+    {
+        if (hostEnvironment?.IsDevelopment() != true) return false;
+        var sim = simulationOptions?.Value;
+        if (sim is null || !sim.Enabled || sim.AllowedDatabaseNames.Length == 0) return false;
+
+        var connStr = configuration?.GetConnectionString("SqlServer");
+        if (string.IsNullOrWhiteSpace(connStr)) return false;
+
+        try
+        {
+            var builder = new SqlConnectionStringBuilder(connStr);
+            if (!IsLocalSqlServerHost(builder.DataSource)) return false;
+            var dbName = builder.InitialCatalog?.Trim();
+            if (string.IsNullOrWhiteSpace(dbName)) return false;
+            return sim.AllowedDatabaseNames.Any(allowed =>
+                !string.IsNullOrWhiteSpace(allowed) &&
+                string.Equals(allowed.Trim(), dbName, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsLocalSqlServerHost(string? dataSource)
+    {
+        if (string.IsNullOrWhiteSpace(dataSource)) return false;
+        var normalized = dataSource.Trim();
+        if (normalized.StartsWith("tcp:", StringComparison.OrdinalIgnoreCase))
+            normalized = normalized[4..].Trim();
+        var hostPart = normalized.Split(',')[0].Split('\\')[0].Trim();
+        return hostPart.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+               hostPart.Equals(".", StringComparison.Ordinal) ||
+               hostPart.Equals("127.0.0.1", StringComparison.Ordinal) ||
+               hostPart.Equals("::1", StringComparison.Ordinal) ||
+               hostPart.Equals("(local)", StringComparison.OrdinalIgnoreCase) ||
+               hostPart.Equals("(localdb)", StringComparison.OrdinalIgnoreCase) ||
+               hostPart.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase);
     }
 
     // MVP-07-006: GET /api/v1/students/me/payments
@@ -947,7 +1168,8 @@ public sealed class PaymentService(
             PaymentStatus: payment.Status.ToString(),
             OrderStatus: payment.Order.Status.ToString(),
             PaidAtUtc: paidAt,
-            IssuedAtUtc: clock.GetUtcNow()));
+            IssuedAtUtc: clock.GetUtcNow(),
+            IsSimulated: string.Equals(payment.ProviderName, LocalDemoProviderName, StringComparison.OrdinalIgnoreCase)));
     }
 
     // MVP-07-008: POST /api/v1/refunds
@@ -2234,7 +2456,8 @@ public sealed class PaymentService(
             LatestPaymentId: latestPayment?.Id,
             LatestPaymentStatus: latestPayment?.Status.ToString(),
             CreatedAtUtc: order.CreatedAtUtc,
-            PaidAtUtc: order.PaidAtUtc);
+            PaidAtUtc: order.PaidAtUtc,
+            LocalSimulationAvailable: IsLocalSimulationAvailable());
     }
 
     private async Task<StudentRefundItemResponse> BuildStudentRefundDtoAsync(

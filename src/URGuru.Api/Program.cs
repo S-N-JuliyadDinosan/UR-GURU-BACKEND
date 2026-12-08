@@ -182,6 +182,7 @@ builder.Services.Configure<XactPolicyOptions>(builder.Configuration.GetSection(X
 builder.Services.AddScoped<XactExamsService>();
 builder.Services.Configure<PayHereOptions>(builder.Configuration.GetSection(PayHereOptions.SectionName));
 builder.Services.Configure<CommercePolicyOptions>(builder.Configuration.GetSection(CommercePolicyOptions.SectionName));
+builder.Services.Configure<PaymentSimulationOptions>(builder.Configuration.GetSection(PaymentSimulationOptions.SectionName));
 builder.Services.AddSingleton<IPaymentGateway, PayHerePaymentGateway>();
 builder.Services.AddScoped<PaymentService>();
 builder.Services.Configure<ExamMunnodiOptions>(builder.Configuration.GetSection(ExamMunnodiOptions.SectionName));
@@ -443,8 +444,8 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy(AuthorizationPolicies.AdminOnly, policy =>
         policy.RequireRole(UserRoles.Admin));
 
-    options.AddPolicy(AuthorizationPolicies.HrOnly, policy =>
-        policy.RequireRole(UserRoles.Hr));
+    options.AddPolicy(AuthorizationPolicies.AdminOrHr, policy =>
+        policy.RequireRole(UserRoles.Admin, UserRoles.Hr));
 
     options.AddPolicy(AuthorizationPolicies.ApprovedTeacher, policy =>
         policy.RequireRole(UserRoles.Teacher).RequireClaim(AuthTokenIssuer.TeacherVerifiedClaim, "true"));

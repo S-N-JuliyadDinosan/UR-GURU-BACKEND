@@ -50,12 +50,17 @@ public sealed class TeacherFinalReviewTests
             db.StreamSubjects.Add(new StreamSubject { StreamId = stream, SubjectId = subject });
             db.TeacherApplicationSubjects.Add(new TeacherApplicationSubject
                 { TeacherProfileId = teacherId, SubjectId = subject });
-            foreach (var slot in new[] { "NIC_Front", "NIC_Back", "Face" })
+            foreach (var (slot, format, extension) in new[]
+            {
+                ("NIC_Front", "image/jpeg", "jpg"),
+                ("NIC_Back", "image/jpeg", "jpg"),
+                ("Face", "image/png", "png")
+            })
                 db.TeacherIdentityDocuments.Add(new TeacherIdentityDocument
                 {
                     Id = Guid.NewGuid(), TeacherProfileId = teacherId,
-                    DocumentType = "Application_" + slot, ContentType = "image/png",
-                    SecureStorageKey = $"teachers/{teacherId:N}/{slot}.png", FileSizeBytes = 100
+                    DocumentType = "Application_" + slot, ContentType = format,
+                    SecureStorageKey = $"teachers/{teacherId:N}/{slot}.{extension}", FileSizeBytes = 100
                 });
             await db.SaveChangesAsync();
             var manager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();

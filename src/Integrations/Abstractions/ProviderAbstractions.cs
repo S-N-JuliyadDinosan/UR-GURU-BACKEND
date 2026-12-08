@@ -97,7 +97,8 @@ public sealed record LiveJoinTokenRequest(
     bool CanPublish,
     bool CanSubscribe,
     IReadOnlyCollection<string> CanPublishSources,
-    TimeSpan? TtlOverride = null);
+    TimeSpan? TtlOverride = null,
+    string? ParticipantName = null);
 
 public sealed record LiveJoinTokenResult(
     string Token,
@@ -133,6 +134,12 @@ public interface IPrivateStorageProvider
     bool IsAvailable { get; }
     Task<long> SaveAsync(Stream stream, string storageKey, string extension, string contentType, CancellationToken cancellationToken);
     Task DeleteAsync(string storageKey, CancellationToken cancellationToken);
+    async Task DeleteRequiredAsync(string storageKey, CancellationToken cancellationToken)
+    {
+        await DeleteAsync(storageKey, cancellationToken);
+        if (await ExistsAsync(storageKey, cancellationToken))
+            throw new IOException("The file could not be deleted.");
+    }
     Task<Stream?> OpenReadAsync(string storageKey, CancellationToken cancellationToken);
     Task<bool> ExistsAsync(string storageKey, CancellationToken cancellationToken);
 }

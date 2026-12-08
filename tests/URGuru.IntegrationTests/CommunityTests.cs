@@ -836,4 +836,68 @@ public sealed class CommunityTests
         Assert.Single(p3.Items);
         Assert.Equal("Root 5", p3.Items[0].Content);
     }
+
+    [Fact]
+    public async Task Admin_Lists_Community_Reports_With_Auth_And_Status_Filtering()
+    {
+        using var host = new AuthFlowTests.AuthHost();
+        using var client = CreateClient(host);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/admin/community/reports")).StatusCode);
+
+        var (_, studentToken) = await CreateUserWithRoleAsync(host, client, "report-student@example.test", UserRoles.Student, "Report Student");
+        var (_, adminToken) = await CreateUserWithRoleAsync(host, client, "report-admin@example.test", UserRoles.Admin, "Report Admin");
+        var subject = await SeedSubjectAsync(host, "BIO", "Biology", isActive: true);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", studentToken);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/admin/community/reports")).StatusCode);
+
+        Guid postId;
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<URGuruDbContext>();
+            var studentUser = await db.Users.SingleAsync(u => u.Email == "report-student@example.test");
+            var post = new ForumPost
+            {
+                Id = Guid.NewGuid(),
+                SubjectId = subject.Id,
+                AuthorUserId = studentUser.Id,
+                Title = "Reported Post",
+                Content = "Post content needing review",
+                Status = ForumStatus.Active,
+                CreatedAtUtc = DateTimeOffset.UtcNow
+            };
+            db.ForumPosts.Add(post);
+            db.ForumReports.Add(new ForumReport
+            {
+                Id = Guid.NewGuid(),
+                ReportedByUserId = studentUser.Id,
+                ForumPostId = post.Id,
+                Reason = "Spam content",
+                Status = ForumReportStatus.Pending,
+                CreatedAtUtc = DateTimeOffset.UtcNow
+            });
+            await db.SaveChangesAsync();
+            postId = post.Id;
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+        var pendingRes = await client.GetAsync("/api/v1/admin/community/reports?status=Pending");
+        Assert.Equal(HttpStatusCode.OK, pendingRes.StatusCode);
+        var pendingPage = (await pendingRes.Content.ReadFromJsonAsync<CommunityPagedResult<AdminCommunityReportResponse>>())!;
+        Assert.Single(pendingPage.Items);
+        Assert.Equal("Post", pendingPage.Items[0].ContentType);
+        Assert.Equal(postId, pendingPage.Items[0].ContentId);
+        Assert.Equal("Spam content", pendingPage.Items[0].ReportReason);
+
+        var modRes = await client.PatchAsJsonAsync($"/api/v1/admin/community/content/{postId}/status?contentType=post",
+            new UpdateContentStatusRequest(ForumStatus.Hidden, "Confirmed spam"));
+        Assert.Equal(HttpStatusCode.OK, modRes.StatusCode);
+
+        var actionedRes = await client.GetAsync("/api/v1/admin/community/reports?status=Actioned");
+        Assert.Equal(HttpStatusCode.OK, actionedRes.StatusCode);
+        var actionedPage = (await actionedRes.Content.ReadFromJsonAsync<CommunityPagedResult<AdminCommunityReportResponse>>())!;
+        Assert.Single(actionedPage.Items);
+        Assert.Equal("Actioned", actionedPage.Items[0].ReportStatus);
+    }
 }

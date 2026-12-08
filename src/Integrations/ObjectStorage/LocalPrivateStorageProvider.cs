@@ -70,19 +70,25 @@ public sealed class LocalPrivateStorageProvider : IPrivateStorageProvider
 
     public Task DeleteAsync(string storageKey, CancellationToken cancellationToken)
     {
-        try
-        {
-            var fullPath = ResolveSafePath(storageKey);
-            if (File.Exists(fullPath))
-            {
-                File.Delete(fullPath);
-            }
-        }
+        try { return DeleteRequiredAsync(storageKey, cancellationToken); }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to delete storage key {StorageKey}", storageKey);
+            return Task.CompletedTask;
         }
+    }
 
+    public Task DeleteRequiredAsync(string storageKey, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var fullPath = ResolveSafePath(storageKey);
+            File.Delete(fullPath);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // The file is already absent.
+        }
         return Task.CompletedTask;
     }
 

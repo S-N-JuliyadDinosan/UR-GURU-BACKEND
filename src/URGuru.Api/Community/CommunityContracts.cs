@@ -66,6 +66,23 @@ public sealed record ModerateContentResponse(
     DateTimeOffset ModeratedAtUtc
 );
 
+public sealed record AdminCommunityReportResponse(
+    Guid ReportId,
+    string ContentType,
+    Guid ContentId,
+    Guid PostId,
+    Guid SubjectId,
+    string? ContentTitle,
+    string ContentPreview,
+    string ContentStatus,
+    string ReportReason,
+    string ReportStatus,
+    Guid ReportedByUserId,
+    Guid? ReviewedByAdminId,
+    DateTimeOffset? ReviewedAtUtc,
+    DateTimeOffset CreatedAtUtc
+);
+
 public sealed record CommunityPagedResult<T>(
     IReadOnlyList<T> Items,
     int Page,

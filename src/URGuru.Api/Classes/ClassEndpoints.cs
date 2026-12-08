@@ -69,6 +69,20 @@ public static class ClassEndpoints
             .WithSummary("Edit my class offering")
             .WithDescription("Partially updates an owned Draft class offering. Omitted fields remain unchanged. Published or Archived classes cannot be modified directly.");
 
+        group.MapGet("/{classId:guid}/batches", (
+            Guid classId,
+            ClaimsPrincipal principal,
+            ClassService service,
+            CancellationToken ct) =>
+            service.GetTeacherClassBatchesAsync(classId, principal, ct))
+            .RequireAuthorization(AuthorizationPolicies.ApprovedTeacher)
+            .Produces<IReadOnlyList<ClassBatchResponse>>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .WithSummary("List my class batches")
+            .WithDescription("Returns all batches (including Draft/Scheduled/Ongoing) for an owned class offering.");
+
         group.MapPost("/{classId:guid}/batches", (
             Guid classId,
             ClaimsPrincipal principal,

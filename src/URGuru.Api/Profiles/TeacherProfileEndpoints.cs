@@ -12,7 +12,7 @@ public static class TeacherProfileEndpoints
     {
         var group = app.MapGroup("/api/v1/teachers");
         var hr = app.MapGroup("/api/v1/hr/teacher-applications")
-            .WithTags("Teacher Interviews").RequireAuthorization(AuthorizationPolicies.HrOnly);
+            .WithTags("Teacher Interviews").RequireAuthorization(AuthorizationPolicies.AdminOrHr);
         hr.AddEndpointFilter(async (context, next) =>
         {
             context.HttpContext.Response.Headers.CacheControl = "no-store";
@@ -92,6 +92,9 @@ public static class TeacherProfileEndpoints
         });
         application.MapGet("", (ClaimsPrincipal principal, TeacherApplicationService service, CancellationToken ct) =>
             service.Get(principal, ct)).Produces<TeacherApplicationResponse>(200).Produces(401).Produces(404);
+        application.MapGet("/subjects", (ClaimsPrincipal principal, string streamCode,
+            TeacherApplicationService service, CancellationToken ct) => service.Subjects(principal, streamCode, ct))
+            .Produces<TeacherApplicationSubjectResponse[]>(200).Produces(400).Produces(401).Produces(404);
         application.MapGet("/status", (ClaimsPrincipal principal, TeacherApplicationService service, CancellationToken ct) =>
             service.Get(principal, ct)).Produces<TeacherApplicationResponse>(200).Produces(401).Produces(404);
         application.MapGet("/interviews", (ClaimsPrincipal principal, TeacherInterviewService service, CancellationToken ct) =>
@@ -102,6 +105,11 @@ public static class TeacherProfileEndpoints
             TeacherApplicationService service, CancellationToken ct) => service.Save(principal, request, ct))
             .Accepts<SaveTeacherApplicationRequest>("application/json")
             .Produces<TeacherApplicationResponse>(200).Produces(401).Produces(404).Produces(409);
+        application.MapDelete("/images/{slot}", (string slot, ClaimsPrincipal principal,
+            TeacherApplicationService service, CancellationToken ct) => service.RemoveImage(slot, principal, ct))
+            .Produces(204).Produces(400).Produces(401).Produces(403).Produces(404).Produces(409)
+            .ProducesProblem(503)
+            .WithSummary("Remove a teacher application image");
         application.MapPut("/images/{slot}", (string slot, HttpContext http, ClaimsPrincipal principal,
             TeacherApplicationService service, CancellationToken ct) => service.Upload(slot, http, principal, ct))
             .Produces<TeacherApplicationResponse>(200).Produces(400).Produces(401).Produces(404).Produces(409)

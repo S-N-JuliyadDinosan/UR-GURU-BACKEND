@@ -89,7 +89,19 @@ public sealed class AuthService(
             if (!(await validator.ValidateAsync(users, user, password)).Succeeded)
                 return Results.BadRequest(new { error = "Registration details do not meet the account requirements." });
         }
-        if (await users.FindByEmailAsync(normalized) is not null) return Accepted();
+        if (await users.FindByEmailAsync(normalized) is { } existingUser)
+        {
+            if (teacherResponse is not null &&
+                existingUser.EmailConfirmed &&
+                existingUser.IsActive &&
+                existingUser.SuspendedAtUtc is null &&
+                await users.IsInRoleAsync(existingUser, role) &&
+                await users.CheckPasswordAsync(existingUser, password))
+            {
+                return Results.Accepted(value: teacherResponse with { EmailConfirmed = true });
+            }
+            return Accepted();
+        }
 
         await using var tx = await StartTransaction(ct);
         var created = await users.CreateAsync(user, password);
@@ -117,7 +129,9 @@ public sealed class AuthService(
         return teacherResponse is null ? Accepted() : Results.Accepted(value: teacherResponse);
     }
 
-    public async Task<IResult> Login(LoginRequest request, CancellationToken ct)
+    private const string TeacherRefreshCookieName = "urguru_teacher_refresh";
+
+    public async Task<IResult> Login(LoginRequest request, CancellationToken ct, HttpContext? httpContext = null)
     {
         if (!ValidEmail(request.Email) || string.IsNullOrEmpty(request.Password) || request.Password.Length > 256)
             return InvalidCredentials();
@@ -141,14 +155,20 @@ public sealed class AuthService(
         };
         db.UserSessions.Add(session);
         await db.SaveChangesAsync(ct);
-        return Results.Ok(await Issue(user, session.Id, refreshToken, ct));
+        var tokenResponse = await Issue(user, session.Id, refreshToken, ct);
+        if (await users.IsInRoleAsync(user, UserRoles.Teacher))
+            SetTeacherRefreshCookie(httpContext, refreshToken);
+        return Results.Ok(tokenResponse);
     }
 
-    public async Task<IResult> Refresh(RefreshRequest request, CancellationToken ct)
+    public async Task<IResult> Refresh(RefreshRequest? request, CancellationToken ct, HttpContext? httpContext = null)
     {
-        if (string.IsNullOrWhiteSpace(request.RefreshToken) || request.RefreshToken.Length > 512)
+        var token = !string.IsNullOrWhiteSpace(request?.RefreshToken)
+            ? request.RefreshToken
+            : httpContext?.Request.Cookies[TeacherRefreshCookieName];
+        if (string.IsNullOrWhiteSpace(token) || token.Length > 512)
             return InvalidCredentials();
-        var hash = AuthTokenIssuer.HashRefreshToken(request.RefreshToken);
+        var hash = AuthTokenIssuer.HashRefreshToken(token);
         await using var tx = await StartTransaction(ct);
         // Serialize rotations of the same token before reading it, avoiding shared-lock
         // conversion deadlocks when two SQL Server requests refresh concurrently.
@@ -189,16 +209,20 @@ public sealed class AuthService(
         db.UserSessions.Add(replacement);
         await db.SaveChangesAsync(ct);
         if (tx is not null) await tx.CommitAsync(ct);
-        return Results.Ok(await Issue(user, replacement.Id, freshToken, ct));
+        var tokenResponse = await Issue(user, replacement.Id, freshToken, ct);
+        if (await users.IsInRoleAsync(user, UserRoles.Teacher))
+            SetTeacherRefreshCookie(httpContext, freshToken);
+        return Results.Ok(tokenResponse);
     }
 
-    public async Task<IResult> Logout(ClaimsPrincipal principal, CancellationToken ct)
+    public async Task<IResult> Logout(ClaimsPrincipal principal, CancellationToken ct, HttpContext? httpContext = null)
     {
         if (!Guid.TryParse(principal.FindFirstValue(AuthTokenIssuer.SessionClaim), out var sessionId) ||
             !Guid.TryParse(principal.FindFirstValue("sub"), out var userId)) return InvalidCredentials();
         var session = await db.UserSessions.SingleOrDefaultAsync(s => s.Id == sessionId && s.UserId == userId, ct);
         if (session is null) return InvalidCredentials();
         await RevokeOne(sessionId, ct);
+        ClearTeacherRefreshCookie(httpContext);
         return Results.NoContent();
     }
 
@@ -279,7 +303,10 @@ public sealed class AuthService(
             if (code is not null && !await Deliver(() => email.SendVerificationAsync(user.Email!, code, ct), ct))
                 return EmailUnavailable();
         }
-        return Accepted();
+        return Results.Accepted(value: new ResendVerificationResponse(
+            true,
+            otpOptions.ResendCooldownSeconds,
+            otpOptions.ExpiryMinutes * 60));
     }
 
     public async Task<IResult> ForgotPassword(EmailRequest request, CancellationToken ct)
@@ -326,11 +353,37 @@ public sealed class AuthService(
         return Results.NoContent();
     }
 
-    public async Task<IResult> LogoutAll(ClaimsPrincipal principal, CancellationToken ct)
+    public async Task<IResult> LogoutAll(ClaimsPrincipal principal, CancellationToken ct, HttpContext? httpContext = null)
     {
         if (!Guid.TryParse(principal.FindFirstValue("sub"), out var userId)) return InvalidCredentials();
         await RevokeAll(userId, ct);
+        ClearTeacherRefreshCookie(httpContext);
         return Results.NoContent();
+    }
+
+    private void SetTeacherRefreshCookie(HttpContext? httpContext, string refreshToken)
+    {
+        if (httpContext is null) return;
+        var isLocalhost = string.Equals(httpContext.Request.Host.Host, "localhost", StringComparison.OrdinalIgnoreCase);
+        httpContext.Response.Cookies.Append(TeacherRefreshCookieName, refreshToken, new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = httpContext.Request.IsHttps && !isLocalhost,
+            SameSite = SameSiteMode.Lax,
+            Path = "/api/v1/auth",
+            Expires = DateTimeOffset.UtcNow.AddDays(options.RefreshTokenExpiryDays),
+            IsEssential = true
+        });
+    }
+
+    private static void ClearTeacherRefreshCookie(HttpContext? httpContext)
+    {
+        httpContext?.Response.Cookies.Delete(TeacherRefreshCookieName, new CookieOptions
+        {
+            HttpOnly = true,
+            SameSite = SameSiteMode.Lax,
+            Path = "/api/v1/auth"
+        });
     }
 
     private async Task<TokenResponse> Issue(ApplicationUser user, Guid sessionId, string refreshToken, CancellationToken ct)

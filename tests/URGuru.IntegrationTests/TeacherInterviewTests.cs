@@ -16,8 +16,11 @@ namespace URGuru.IntegrationTests;
 
 public sealed class TeacherInterviewTests
 {
-    [Fact]
-    public async Task Hr_schedules_reschedules_records_outcomes_and_restricts_meet_link()
+    [Theory]
+    [InlineData(UserRoles.Admin, "interview-admin@example.test")]
+    [InlineData(UserRoles.Hr, "interview-hr@example.test")]
+    public async Task Staff_schedules_reschedules_records_outcomes_and_restricts_meet_link(
+        string interviewRole, string interviewerEmail)
     {
         using var host = new AuthFlowTests.AuthHost();
         using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
@@ -48,7 +51,7 @@ public sealed class TeacherInterviewTests
                 Assert.True((await users.AddToRoleAsync(user, role)).Succeeded);
             }
             await Staff("interview-admin@example.test", UserRoles.Admin);
-            await Staff("interview-hr@example.test", UserRoles.Hr);
+            if (interviewRole == UserRoles.Hr) await Staff(interviewerEmail, interviewRole);
         }
         Assert.Equal(HttpStatusCode.NotFound,
             (await client.PostAsJsonAsync("/api/v1/auth/register/hr", new { })).StatusCode);
@@ -58,15 +61,14 @@ public sealed class TeacherInterviewTests
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(hrPrefix)).StatusCode);
         var adminToken = await AuthFlowTests.Login(client, "interview-admin@example.test", "Staff!Pass123");
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken.AccessToken);
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(hrPrefix)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(hrPrefix,
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(hrPrefix,
             new ScheduleInterviewRequest(DateTimeOffset.UtcNow.AddDays(2),
                 "https://meet.google.com/abc-defg-hij"))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync(
             $"/api/v1/admin/teacher-applications/{teacherId}/precheck",
             new PrecheckDecisionRequest("Prechecked", "Reviewed private NIC images despite warning."))).StatusCode);
-        var hrToken = await AuthFlowTests.Login(client, "interview-hr@example.test", "Staff!Pass123");
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", hrToken.AccessToken);
+        var interviewerToken = await AuthFlowTests.Login(client, interviewerEmail, "Staff!Pass123");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", interviewerToken.AccessToken);
         var queue = (await client.GetFromJsonAsync<InterviewQueueItem[]>("/api/v1/hr/teacher-applications"))!;
         Assert.Contains(queue, x => x.TeacherProfileId == teacherId && x.NicCheckStatus == "InvalidFormat");
         var time = DateTimeOffset.UtcNow.AddDays(2);
@@ -86,7 +88,7 @@ public sealed class TeacherInterviewTests
         Assert.Single(teacherHistory);
         Assert.Equal(firstLink, teacherHistory[0].MeetLink);
         Assert.Equal("Asia/Colombo", teacherHistory[0].TimeZoneId);
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", hrToken.AccessToken);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", interviewerToken.AccessToken);
         var rescheduled = await client.PostAsJsonAsync(hrPrefix,
             new ScheduleInterviewRequest(time.AddDays(1), secondLink));
         Assert.Equal(HttpStatusCode.Created, rescheduled.StatusCode);
@@ -108,7 +110,7 @@ public sealed class TeacherInterviewTests
         teacherHistory = (await client.GetFromJsonAsync<TeacherInterviewView[]>(
             "/api/v1/teachers/me/application/interviews"))!;
         Assert.All(teacherHistory, x => Assert.Null(x.MeetLink));
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", hrToken.AccessToken);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", interviewerToken.AccessToken);
         host.Email.FailInterviewDelivery = true;
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.PostAsJsonAsync(hrPrefix,
             new ScheduleInterviewRequest(time.AddDays(2), firstLink))).StatusCode);

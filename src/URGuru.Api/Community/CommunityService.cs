@@ -572,6 +572,85 @@ public sealed class CommunityService(
             new ForumReportResponse(report.Id, report.Status.ToString(), "Report submitted successfully."));
     }
 
+    public async Task<IResult> GetReportsAsync(
+        string? status,
+        int? page,
+        int? pageSize,
+        CancellationToken ct)
+    {
+        int actualPage = page ?? 1;
+        int actualPageSize = pageSize ?? 20;
+        if (actualPage < 1 || actualPageSize < 1 || actualPageSize > 100 || (long)(actualPage - 1) * actualPageSize > int.MaxValue)
+        {
+            return Results.Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "Bad Request",
+                detail: "Invalid pagination; page starts at 1 and pageSize must be 1–100.");
+        }
+
+        var query = db.ForumReports.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            if (!Enum.TryParse<ForumReportStatus>(status.Trim(), true, out var parsedStatus) ||
+                !Enum.GetNames<ForumReportStatus>().Any(n => n.Equals(status.Trim(), StringComparison.OrdinalIgnoreCase)))
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status400BadRequest,
+                    title: "Bad Request",
+                    detail: "Status must be Pending, Reviewed, Dismissed, or Actioned.");
+            }
+            query = query.Where(r => r.Status == parsedStatus);
+        }
+
+        var totalCount = await query.CountAsync(ct);
+        var totalPages = (int)Math.Ceiling(totalCount / (double)actualPageSize);
+
+        var reports = await query
+            .Include(r => r.ForumPost)
+            .Include(r => r.ForumComment)
+                .ThenInclude(c => c!.ForumPost)
+            .OrderBy(r => r.Status == ForumReportStatus.Pending ? 0 : 1)
+            .ThenByDescending(r => r.CreatedAtUtc)
+            .ThenBy(r => r.Id)
+            .Skip((actualPage - 1) * actualPageSize)
+            .Take(actualPageSize)
+            .ToListAsync(ct);
+
+        var items = reports.Select(r =>
+        {
+            var isPost = r.ForumPostId.HasValue && r.ForumPost is not null;
+            var contentId = isPost ? r.ForumPostId!.Value : r.ForumCommentId ?? Guid.Empty;
+            var postId = isPost ? r.ForumPost!.Id : r.ForumComment?.ForumPostId ?? Guid.Empty;
+            var subjectId = isPost ? r.ForumPost!.SubjectId : r.ForumComment?.ForumPost?.SubjectId ?? Guid.Empty;
+            var rawText = isPost ? r.ForumPost!.Content : r.ForumComment?.Content ?? string.Empty;
+            var preview = rawText.Length > 240 ? rawText[..240] + "…" : rawText;
+            var contentStatus = isPost ? r.ForumPost!.Status.ToString() : r.ForumComment?.Status.ToString() ?? "Unknown";
+
+            return new AdminCommunityReportResponse(
+                ReportId: r.Id,
+                ContentType: isPost ? "Post" : "Comment",
+                ContentId: contentId,
+                PostId: postId,
+                SubjectId: subjectId,
+                ContentTitle: isPost ? r.ForumPost!.Title : null,
+                ContentPreview: preview,
+                ContentStatus: contentStatus,
+                ReportReason: r.Reason,
+                ReportStatus: r.Status.ToString(),
+                ReportedByUserId: r.ReportedByUserId,
+                ReviewedByAdminId: r.ReviewedByAdminId,
+                ReviewedAtUtc: r.ReviewedAtUtc,
+                CreatedAtUtc: r.CreatedAtUtc);
+        }).ToList();
+
+        return Results.Ok(new CommunityPagedResult<AdminCommunityReportResponse>(
+            Items: items,
+            Page: actualPage,
+            PageSize: actualPageSize,
+            TotalCount: totalCount,
+            TotalPages: totalPages));
+    }
+
     public async Task<IResult> ModerateContentStatusAsync(
         Guid contentId,
         string? contentType,

@@ -576,4 +576,148 @@ public sealed class PaymentsFlowTests
         var ord2Resp = await client2.PostAsJsonAsync("/api/v1/checkout/orders", new CreateCheckoutOrderRequest(batchId, "c2-req"));
         Assert.Equal(HttpStatusCode.Created, ord2Resp.StatusCode);
     }
+
+    [Fact]
+    public async Task Local_payment_simulation_is_disabled_by_default_and_gated_by_environment_and_local_database()
+    {
+        // 1. Disabled by default -> LocalSimulationAvailable=false, POST /simulate returns 404
+        using (var defaultHost = new AuthFlowTests.AuthHost(customizeServices: ConfigurePayHereSandbox()))
+        {
+            using var client = defaultHost.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+            var (_, _, _, _, batchId, _) = await SeedPublishedBatchAndPricingAsync(defaultHost, client, capacity: 2, hourlyRate: 1000m);
+            var token = await RegisterStudentAndLoginAsync(client, defaultHost, "sim-default@example.test");
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+            var ordResp = await client.PostAsJsonAsync("/api/v1/checkout/orders", new CreateCheckoutOrderRequest(batchId, "sim-def"));
+            Assert.Equal(HttpStatusCode.Created, ordResp.StatusCode);
+            var ord = await ordResp.Content.ReadFromJsonAsync<CheckoutOrderDetailResponse>();
+            Assert.False(ord!.LocalSimulationAvailable);
+
+            var simResp = await client.PostAsync($"/api/v1/payments/{ord.OrderId}/simulate", null);
+            Assert.Equal(HttpStatusCode.NotFound, simResp.StatusCode);
+        }
+
+        // 2. Non-Development environment -> 404 even when Enabled=true and DB matches
+        using (var stagingHost = new AuthFlowTests.AuthHost(
+            customizeServices: ConfigurePayHereSandbox(),
+            configureWebHost: b =>
+            {
+                b.UseSetting("environment", "Staging");
+                b.UseSetting("Jwt:Key", "TEST_ONLY_STAGING_SIGNING_KEY_AT_LEAST_32_CHARS_LONG!");
+                b.UseSetting("Jwt:Issuer", "urguru-test");
+                b.UseSetting("Jwt:Audience", "urguru-test");
+                b.UseSetting("Otp:Secret", "TEST_ONLY_STAGING_OTP_SECRET_DISTINCT_32_CHARS_LONG!");
+                b.UseSetting("LiveKit:Url", "https://livekit.urguru.test");
+                b.UseSetting("LiveKit:ApiKey", "TEST_ONLY_LIVEKIT_KEY");
+                b.UseSetting("LiveKit:ApiSecret", "TEST_ONLY_LIVEKIT_SECRET_AT_LEAST_32_CHARS");
+                b.UseSetting("PaymentSimulation:Enabled", "true");
+                b.UseSetting("PaymentSimulation:AllowedDatabaseNames:0", "URGuru_Development");
+                b.UseSetting("ConnectionStrings:SqlServer", @"Server=.\SQLEXPRESS;Database=URGuru_Development;Trusted_Connection=True;");
+            }))
+        {
+            using var client = stagingHost.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+            var (_, _, _, _, batchId, _) = await SeedPublishedBatchAndPricingAsync(stagingHost, client, capacity: 2, hourlyRate: 1000m);
+            var token = await RegisterStudentAndLoginAsync(client, stagingHost, "sim-staging@example.test");
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+            var ord = await (await client.PostAsJsonAsync("/api/v1/checkout/orders", new CreateCheckoutOrderRequest(batchId, "sim-stg")))
+                .Content.ReadFromJsonAsync<CheckoutOrderDetailResponse>();
+            Assert.False(ord!.LocalSimulationAvailable);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync($"/api/v1/payments/{ord.OrderId}/simulate", null)).StatusCode);
+        }
+
+        // 3. Non-local SQL Server host -> 404
+        using (var remoteDbHost = new AuthFlowTests.AuthHost(
+            customizeServices: ConfigurePayHereSandbox(),
+            configureWebHost: b =>
+            {
+                b.UseSetting("PaymentSimulation:Enabled", "true");
+                b.UseSetting("PaymentSimulation:AllowedDatabaseNames:0", "URGuru_Development");
+                b.UseSetting("ConnectionStrings:SqlServer", "Server=prod-sql.urguru.lk;Database=URGuru_Development;Trusted_Connection=True;");
+            }))
+        {
+            using var client = remoteDbHost.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+            var (_, _, _, _, batchId, _) = await SeedPublishedBatchAndPricingAsync(remoteDbHost, client, capacity: 2, hourlyRate: 1000m);
+            var token = await RegisterStudentAndLoginAsync(client, remoteDbHost, "sim-remote@example.test");
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+            var ord = await (await client.PostAsJsonAsync("/api/v1/checkout/orders", new CreateCheckoutOrderRequest(batchId, "sim-rem")))
+                .Content.ReadFromJsonAsync<CheckoutOrderDetailResponse>();
+            Assert.False(ord!.LocalSimulationAvailable);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync($"/api/v1/payments/{ord.OrderId}/simulate", null)).StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Local_payment_simulation_completes_enrollment_receipt_ledger_idempotently_and_enforces_ownership_and_hold()
+    {
+        using var host = new AuthFlowTests.AuthHost(
+            customizeServices: ConfigurePayHereSandbox(reservationMinutes: 15),
+            configureWebHost: b =>
+            {
+                b.UseSetting("PaymentSimulation:Enabled", "true");
+                b.UseSetting("PaymentSimulation:AllowedDatabaseNames:0", "URGuru_Development");
+                b.UseSetting("ConnectionStrings:SqlServer", @"Server=.\SQLEXPRESS;Database=URGuru_Development;Trusted_Connection=True;");
+            });
+
+        using var ownerClient = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        using var otherClient = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+
+        var (_, _, _, _, batchId, _) = await SeedPublishedBatchAndPricingAsync(host, ownerClient, capacity: 2, hourlyRate: 1250m);
+        var ownerToken = await RegisterStudentAndLoginAsync(ownerClient, host, "sim-owner@example.test");
+        var otherToken = await RegisterStudentAndLoginAsync(otherClient, host, "sim-other@example.test");
+
+        ownerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        otherClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", otherToken);
+
+        var ordResp = await ownerClient.PostAsJsonAsync("/api/v1/checkout/orders", new CreateCheckoutOrderRequest(batchId, "sim-owner-req"));
+        Assert.Equal(HttpStatusCode.Created, ordResp.StatusCode);
+        var ord = await ordResp.Content.ReadFromJsonAsync<CheckoutOrderDetailResponse>();
+        Assert.True(ord!.LocalSimulationAvailable);
+
+        // Other student cannot simulate owner's order -> 403 Forbidden
+        var forbiddenResp = await otherClient.PostAsync($"/api/v1/payments/{ord.OrderId}/simulate", null);
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenResp.StatusCode);
+
+        // Owner simulates payment -> 200 OK, Paid, LocalDemoSimulator, IsSimulated=true, EnrollmentActive=true
+        var simResp1 = await ownerClient.PostAsync($"/api/v1/payments/{ord.OrderId}/simulate", null);
+        Assert.Equal(HttpStatusCode.OK, simResp1.StatusCode);
+        var sim1 = await simResp1.Content.ReadFromJsonAsync<PaymentStatusResponse>();
+        Assert.NotNull(sim1);
+        Assert.Equal("Completed", sim1!.PaymentStatus);
+        Assert.Equal("Paid", sim1.OrderStatus);
+        Assert.Equal(PaymentService.LocalDemoProviderName, sim1.ProviderName);
+        Assert.True(sim1.IsSimulated);
+        Assert.True(sim1.EnrollmentActive);
+
+        // Idempotent retry returns the same PaymentId without duplicating enrollment or ledger entries
+        var simResp2 = await ownerClient.PostAsync($"/api/v1/payments/{ord.OrderId}/simulate", null);
+        Assert.Equal(HttpStatusCode.OK, simResp2.StatusCode);
+        var sim2 = await simResp2.Content.ReadFromJsonAsync<PaymentStatusResponse>();
+        Assert.Equal(sim1.PaymentId, sim2!.PaymentId);
+
+        // Receipt reflects IsSimulated=true and server-side demo reference
+        var receipt = await ownerClient.GetFromJsonAsync<PaymentReceiptResponse>($"/api/v1/payments/{sim1.PaymentId}/receipt");
+        Assert.NotNull(receipt);
+        Assert.True(receipt!.IsSimulated);
+        Assert.Equal(PaymentService.LocalDemoProviderName, receipt.ProviderName);
+
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<URGuruDbContext>();
+            Assert.Equal(1, await db.Enrollments.CountAsync(e => e.BatchId == batchId && e.Status == EnrollmentStatus.Active));
+            var ledger = await db.FinancialLedgerEntries.ToListAsync();
+            Assert.NotEmpty(ledger);
+            Assert.Equal(ledger.Sum(l => l.DebitAmount), ledger.Sum(l => l.CreditAmount));
+        }
+
+        // Expired reservation -> 409 Conflict
+        var ord2Resp = await otherClient.PostAsJsonAsync("/api/v1/checkout/orders", new CreateCheckoutOrderRequest(batchId, "sim-exp-req"));
+        Assert.Equal(HttpStatusCode.Created, ord2Resp.StatusCode);
+        var ord2 = await ord2Resp.Content.ReadFromJsonAsync<CheckoutOrderDetailResponse>();
+        host.Clock.Advance(TimeSpan.FromMinutes(20));
+
+        var expiredSimResp = await otherClient.PostAsync($"/api/v1/payments/{ord2!.OrderId}/simulate", null);
+        Assert.Equal(HttpStatusCode.Conflict, expiredSimResp.StatusCode);
+    }
 }
