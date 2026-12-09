@@ -87,6 +87,7 @@ public class URGuruDbContext : IdentityDbContext<ApplicationUser, ApplicationRol
     // Media & LearningResources entities
     public DbSet<DemoVideo> DemoVideos => Set<DemoVideo>();
     public DbSet<LearningMaterial> LearningMaterials => Set<LearningMaterial>();
+    public DbSet<CatalogResource> CatalogResources => Set<CatalogResource>();
 
     // LiveSessions entities
     public DbSet<LiveSession> LiveSessions => Set<LiveSession>();
@@ -388,6 +389,14 @@ public class URGuruDbContext : IdentityDbContext<ApplicationUser, ApplicationRol
             b.HasOne<TeacherProfile>()
                 .WithMany()
                 .HasForeignKey(m => m.UploadedByTeacherId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<CatalogResource>(b =>
+        {
+            b.HasOne<Subject>()
+                .WithMany()
+                .HasForeignKey(r => r.SubjectId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
