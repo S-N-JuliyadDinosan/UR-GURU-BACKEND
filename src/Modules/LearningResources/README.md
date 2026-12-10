@@ -1,8 +1,10 @@
-# LearningResources module — R1
+# LearningResources module
 
-**Database schema (proposal):** `resources`  
-**Responsibility:** Class notes and versioned access-controlled materials
+**Database schema:** `resources`
+**Responsibility:** Private class and batch learning materials.
 
-All internal layers are placeholders; there are no DB contexts, migrations, real API endpoints or business rules yet. `AddLearningResourcesModule` registers only identifying metadata so the composition root can verify all modules load.
+The existing LearningMaterial entity and EF configuration are used by Resources HTTP endpoints in `src/URGuru.Api/Resources/ResourceEndpoints.cs`, registered by the API composition root. The modular monolith uses its existing coordinated URGuruDbContext; this change adds no separate DbContext or migration.
 
-When implementing: place business invariants in Domain, application orchestration in Application, HTTP handlers in Api, EF Core repositories/migrations in Infrastructure, and public cross-module abstractions in Contracts. **Never directly query another module's DbContext**. Reconcile table names with `docs/Database/UR_GURU_Complete_ERD_v1.1.dbml` and the approved ERD before migrations.
+Implemented: approved owning teacher PDF upload (20 MiB maximum), entitled student/owner material listing, user-bound five-minute download links with access revalidation, and idempotent archive/withdrawal preserving metadata. Files remain private. Local storage is available in Development; non-Development fails closed until a production storage provider is configured. PDF signature checking does not replace malware scanning.
+
+See `docs/Resources/RESOURCES-API.md` for the proposed request/response contract, access rules, deployment limitations and test command. Contract/product approval remains pending.

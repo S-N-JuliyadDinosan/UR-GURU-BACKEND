@@ -5,8 +5,15 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
     <ProjectReference Include="../BuildingBlocks/URGuru.BuildingBlocks.csproj" />
     <ProjectReference Include="../Integrations/URGuru.Integrations.csproj" />
     <ProjectReference Include="../Modules/Identity/URGuru.Modules.Identity.csproj" />
@@ -23,5 +30,10 @@
     <ProjectReference Include="../Modules/Notifications/URGuru.Modules.Notifications.csproj" />
     <ProjectReference Include="../Modules/Safeguarding/URGuru.Modules.Safeguarding.csproj" />
     <ProjectReference Include="../Modules/AuditReporting/URGuru.Modules.AuditReporting.csproj" />
+    <ProjectReference Include="../Modules/Community/URGuru.Modules.Community.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Identity\ur-guru-logo.png" />
+  </ItemGroup>
+
 </Project>

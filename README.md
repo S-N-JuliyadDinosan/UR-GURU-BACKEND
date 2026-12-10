@@ -1,106 +1,127 @@
-# UR GURU Backend — Modular Monolith Starter
+# UR GURU — Backend Foundation
 
-**State:** Foundation scaffold — NOT a complete application, NOT production-ready.  
-**Stack:** C# / ASP.NET Core on **.NET 10 LTS**, SQL Server / Azure SQL planned, EF Core 10, fourteen logical modules, optional worker.  
-**Scope:** responsive-web Student/Teacher clients and separate Admin portal; Biology and Mathematics first; XACT is the MCQ/assessment feature.  
-**Architecture source:** UR GURU BRD v6.2 + Technical Architecture v1.1 + proposed 70-table ERD v1.1 (review candidates, not signed-off migrations).
+UR GURU is an online educational platform engineered as a modular monolith in ASP.NET Core (.NET 10) backed by Microsoft SQL Server.
 
-## First run
+## Architecture Decisions
 
-1. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and Git.
-2. Open terminal in this repository root.
-3. Run:
+- **Topology**: One deployable modular monolith backend (`URGuru.Api`), not 15 independent microservices.
+- **Persistence**: ONE coordinated Microsoft SQL Server database (`URGuru_Development`), ONE EF Core `URGuruDbContext`, and ONE coordinated migration history.
+- **Schema Isolation**: Module-specific tables are isolated into separate database schemas (`identity`, `profiles`, `catalog`, `community`, etc.).
+- **Pricing Rule**: Platform-controlled hourly class pricing (rate × teaching hours). Teachers cannot customize rates.
+- **Batch Capacity**: Group batch capacity is strictly capped at a maximum of 20 students.
+- **Identity & Verification**:
+  - Supports 3 roles: `Student`, `Teacher`, `Admin`.
+  - NIC validation applies **ONLY to teachers**. Students are **NEVER** required to submit NIC.
+  - Server-side RBAC and authorization policies (`StudentOnly`, `TeacherOnly`, `AdminOnly`, `ApprovedTeacher`, `ActiveUser`).
+  - No MFA for MVP.
+- **Financial Processing**: Manual teacher payouts and manual refund handling. No automatic bank transfers.
+- **MCQ & Practice (XACT)**:
+  - Consumes external **Exam Munnodi** APIs only.
+  - UR GURU does not own Exam Munnodi source code and does not implement local question-bank authoring. Correct answers and explanations remain withheld prior to test submission.
+- **Community**: Subject-based forums only. Direct student-to-student and teacher-student private messaging is strictly excluded.
 
-```bash
+---
+
+## Module Inventory
+
+| Module | Schema | Purpose & Scope |
+| :--- | :--- | :--- |
+| **BuildingBlocks** | Shared | Common contracts, `IClock`, persistence abstractions, security policies. |
+| **Integrations** | External | External provider boundaries (`ExamMunnodi`, `IPaymentGateway`, `ILiveVideoProvider`, `IPrivateStorageProvider`). |
+| **Identity** | `identity` | ASP.NET Core Identity users, roles, password hashes, lockout, and refresh sessions. |
+| **Profiles** | `profiles` | Student profiles (Grade 12/13, mediums) and Teacher profiles with NIC & document review. |
+| **Catalog** | `catalog` | Streams (Bio, Maths), Subjects, Syllabus versions, Topics, and Student subject enrollments. |
+| **Classes** | `classes` | Class offerings, group batches (<=20 capacity), and enrollments. |
+| **LiveSessions** | `livesessions` | Live video session lifecycle and attendance (no automatic recording). |
+| **LearningResources** | `resources` | Protected lesson notes, PDFs, and slide assets. |
+| **QuestionBank** | `questionbank` | Exam Munnodi external catalogue adapter. |
+| **Assessment** | `assessment` | XACT practice, mock exams, student attempts, and scoring. |
+| **Media** | `media` | Teacher demonstration videos and moderation. |
+| **Commerce** | `commerce` | Fixed pricing checkout, payments, and manual refunds. |
+| **Payouts** | `payouts` | Teacher earnings, commissions, and manual payouts. |
+| **Notifications** | `notifications` | In-app notifications and scheduled class reminders. |
+| **Safeguarding** | `safeguarding` | Child safety, complaints, and admin case escalation. |
+| **AuditReporting** | `audit` | Administrative audit logging and sensitive activity tracking. |
+| **Community** | `community` | Subject-based student discussion forums (no direct messaging). |
+
+---
+
+## Status Classification
+
+- **IMPLEMENTED**:
+  - Modular monolith solution structure with 15 modules, `URGuru.Api`, `URGuru.Worker`, `BuildingBlocks`, and `Integrations`.
+  - Central Package Management (.NET 10 servicing `10.0.15`).
+  - ASP.NET Core Identity integration with `URGuruDbContext`.
+  - JWT Bearer authentication and policy-based authorization (`StudentOnly`, `TeacherOnly`, `AdminOnly`, `ApprovedTeacher`, `ActiveUser`).
+  - Identity, Profiles, and Curriculum domain models and EF mappings.
+  - Confirmed reference data seed (Roles: Student/Teacher/Admin, Streams: Biological Science/Physical Science, Subjects: Bio/Chem/Phys/Combined Maths).
+  - Initial EF Core migration: `20261123012339_M001_IdentityAndCurriculum`.
+  - Community module foundation registered in solution and DI.
+  - Exam Munnodi client abstraction and typed HTTP client.
+  - External provider interfaces (Payment, Video, Storage, Email).
+  - Authentication registration/verification, JWT login/refresh/logout, password recovery/change and session revocation. See [authentication API](docs/Identity/auth-api.md), [Resend/local email setup](docs/Identity/email-setup.md), and [first-Admin setup & recovery](docs/Identity/admin-bootstrap-and-recovery.md).
+  - Unit, authentication integration, loopback SMTP and opt-in real SQL Server tests.
+  - GitHub Actions CI workflow covering `main` and `develop`.
+- **FOUNDATION READY**:
+  - `URGuruDbContext` migrations pipeline ready to apply to SQL Server upon local database instance availability.
+  - Background worker host ready for hosted service handlers.
+- **NOT IMPLEMENTED**:
+  - Remaining business APIs across modules (authentication APIs are implemented; other features are developed separately).
+- **BLOCKED**:
+  - Exam Munnodi production endpoint credentials, question schema, and topic ID mapping (adapter ready).
+  - Payment gateway and Live Video vendor selection/credentials. See [PayHere Sandbox & Commerce Policy setup](docs/Payments/payhere-sandbox-setup.md).
+
+---
+
+## Getting Started
+
+### Prerequisites
+- [.NET 10 SDK](https://dotnet.microsoft.com/) (version `10.0.404` or compatible)
+- Microsoft SQL Server (LocalDB, Express, or SQL Server container)
+- SQL Server Management Studio (SSMS)
+
+### Build & Test
+
+```powershell
+# Restore tool manifest (installs local dotnet-ef)
+dotnet tool restore
+
+# Restore all projects
 dotnet restore URGuru.sln
-dotnet build URGuru.sln --configuration Release
-dotnet test URGuru.sln --configuration Release
-dotnet run --project src/URGuru.Api
+
+# Build entire solution
+dotnet build URGuru.sln
+
+# Run unit and integration tests
+dotnet test URGuru.sln
 ```
 
-When the API is running, test `/health/live`. In the **Development** environment only, `/openapi/v1.json` and `/_dev/modules` are available. There are **no business endpoints** yet. The health check is a **process liveness check**, not a DB/provider readiness guarantee.
+### Running the API Host
 
-To run in explicit Development mode:
-
-```bash
-# PowerShell
-$env:ASPNETCORE_ENVIRONMENT = 'Development'
-dotnet run --project src/URGuru.Api
-
-# bash
-ASPNETCORE_ENVIRONMENT=Development dotnet run --project src/URGuru.Api
+```powershell
+dotnet run --project src/URGuru.Api/URGuru.Api.csproj
 ```
 
-## Why modular monolith?
+Health check endpoint: `GET http://localhost:5000/health/live`
+OpenAPI specification: `GET http://localhost:5000/openapi/v1.json` (Development only)
 
-There is **one API deployment** and multiple module projects compiled into that API. Each module has API, Application, Domain, Infrastructure and Contracts folders. External providers live behind interfaces/adapters. Modules must not directly access each other's tables or DbContexts. No module is a microservice.
+### Database Migrations
 
-| Module | Release | Planned SQL schema | Purpose |
-|---|---|---|---|
-| `Identity` | R0 | `identity` | Login, credentials, roles and sessions |
-| `Profiles` | R0 | `profiles` | Student/teacher profiles, verification, guardians |
-| `Catalog` | R0 | `catalog` | Streams, subjects, syllabus, topic and medium rules |
-| `Classes` | R1 | `classes` | Teacher discovery, trials, batches, enrollments and attendance |
-| `LiveSessions` | R1 | `livesessions` | Join permissions, meeting sessions and recording policy |
-| `LearningResources` | R1 | `resources` | Class notes and versioned access-controlled materials |
-| `QuestionBank` | R2 | `questionbank` | Question concepts, translations, options, answer-key versioning |
-| `Assessment` | R2 | `assessment` | XACT mocks, attempts, scoring, paper assignment |
-| `Media` | R2 | `media` | Uploads, explanation video review and playback |
-| `Commerce` | R1 | `commerce` | Orders, verified payment, entitlements, refunds and ledger |
-| `Payouts` | R1 | `payouts` | Teacher earnings and payout reconciliation |
-| `Notifications` | R0 | `notifications` | Notification templates, deliveries and retries |
-| `Safeguarding` | R0 | `safeguarding` | Consents, student safety reports and escalation |
-| `AuditReporting` | R0 | `audit` | Privileged audit and operational reporting |
-
-**A separate Worker executable is included only as a placeholder.** It does not dispatch events, handle payments, or process outbox messages yet. Do not use it for production tasks until outbox, retries, leases, deduplication, idempotency and monitoring are implemented.
-
-## Dependencies and vendor decisions
-
-Core NuGet versions are centrally pinned in `Directory.Packages.props` (do not add versions individually to csproj files).
-
-| Package | Where | Why |
-|---|---|---|
-| `Microsoft.AspNetCore.OpenApi` | API | OpenAPI schema (Development only) |
-| `Microsoft.AspNetCore.Authentication.JwtBearer` | API | JWT validation infrastructure; issuer/audience **not configured** |
-| `Microsoft.EntityFrameworkCore.SqlServer` | modules | Module-owned SQL Server DbContexts when implemented |
-| `Microsoft.EntityFrameworkCore.Design` | API | Tooling for future EF migrations |
-| `Microsoft.Extensions.Hosting` | Worker | Background hosted services |
-| `Microsoft.NET.Test.Sdk`, `xunit`, `xunit.runner.visualstudio` | test project | Base unit tests |
-
-Built into ASP.NET Core: DI, logging, options, basic health checks, ProblemDetails, authorization, CORS. **Not yet installed and not needed for scaffold:** PayHere/other gateway SDK, LiveKit/Agora, Redis, Azure client SDKs, external event bus, video transcoder, YARP, AI tools. Select these by approved ADR, then add package adapters as required.
-
-## Configuration and security
-
-- `appsettings.json` has **no secrets** and deliberately does not connect to a database.
-- `Authentication:Authority` and `Authentication:Audience` must be supplied **before running outside Development**. These are for an approved external OIDC/JWT issuer, **not** a fake demo JWT key. Login endpoints and RBAC business policies are not yet built.
-- Do not commit connection strings, gateway signatures, access tokens, teacher verification documents or student data.
-- Use `dotnet user-secrets` for local secrets (or environment variables) and a managed secret store for production.
-- CORS defaults to local Angular development origins, not `*`.
-- The API intentionally **does not auto-migrate** a database. Approve ERD, schema ownership, migration plan and business keys first.
-- All future operations require resource-level authorization, input validation, rate limits and relevant auditing, not merely JWT middleware.
-- Do not enable payment callbacks, live join tokens, uploads or XACT scoring before controls are implemented.
-
-## Start implementing
-
-1. Confirm release order: Marketplace-first vs XACT-first (architecture gives R1 then R2 but prototype includes XACT).
-2. Approve Bio/Maths subject mapping, medium availability and academic question-rights process.
-3. Review the ERD under `docs/Database/` against the **team-approved** database table list. It is only a **proposal**.
-4. For each module, define entities, `DbContext`, schema mapping and migrations in that module's `Infrastructure` folder. Keep domain classes independent of EF Core.
-5. Implement typed routes, commands/queries, validators, tests and policy checks one slice at a time.
-6. Add a transactional outbox + idempotent worker **before** money/entitlement workflows go live.
-7. Approve provider/legal/finance decisions and measurable NFRs before production.
-
-For more detail see `docs/DEVELOPMENT_GUIDE.md`, `docs/DEPENDENCY_MATRIX.md` and `docs/ADR/`.
-
-## GitHub: push this to an empty PRIVATE repository
-
-```bash
-git init
-git branch -M main
-git add .
-git commit -m "chore: bootstrap UR GURU modular monolith backend"
-git remote add origin https://github.com/YOUR-USERNAME/YOUR-NEW-PRIVATE-REPO.git
-git push -u origin main
+Generate new migrations:
+```powershell
+dotnet ef migrations add <MigrationName> --project src/URGuru.Api/URGuru.Api.csproj --startup-project src/URGuru.Api/URGuru.Api.csproj --output-dir Persistence/Migrations
 ```
 
-Do not create a GitHub README/gitignore/license during remote creation if you want a clean first push. **Private is recommended** because architecture and proposed ERD disclose internal system design. Enable protected `main`, pull-request review and secret scanning after first push.
+Apply migrations to SQL Server (`URGuru_Development`):
+```powershell
+dotnet ef database update --project src/URGuru.Api/URGuru.Api.csproj --startup-project src/URGuru.Api/URGuru.Api.csproj
+```
+
+### Environment & Secrets
+
+Never commit real credentials. Configure local secrets via `dotnet user-secrets`:
+```powershell
+cd src/URGuru.Api
+dotnet user-secrets set "ConnectionStrings:SqlServer" "Server=localhost;Database=URGuru_Development;Trusted_Connection=True;TrustServerCertificate=True"
+dotnet user-secrets set "Jwt:Key" "YOUR_STRONG_RANDOM_SECRET_KEY_HERE"
+```

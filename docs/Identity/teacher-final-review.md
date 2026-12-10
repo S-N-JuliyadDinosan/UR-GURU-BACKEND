@@ -1,0 +1,11 @@
+# Teacher final review (backend contract)
+
+Admins use `GET /api/v1/admin/teacher-applications/final-review` for the final queue, `GET /api/v1/admin/teacher-applications/{teacherId}/final-reviews` for decision history, and `POST /api/v1/admin/teacher-applications/{teacherId}/final-review` with `{"decision":"Approve","reason":"Evidence reviewed"}`. Decisions are `Approve`, `MoreInformation`, `Reject`, and `Reopen`. Reopen is available only after rejection and requires a recorded reason. All decisions require a reason, record the admin actor and UTC time, and are retained in `TeacherFinalReviews`.
+
+Approval requires an active teacher with verified email, a complete submitted application, a successful admin precheck after the latest submission, and a passed HR interview after that precheck. `InterviewFailed` applications also appear in the final queue: an admin may `Reject` or request `MoreInformation` after the recorded failed interview, but cannot approve them. The NIC warning and possible duplicate remain visible in admin detail and the final queue. An admin may approve a flagged NIC only with a recorded review reason. Approval is an internal decision; it never claims DRP verification.
+
+`MoreInformation` allows the teacher to correct the application and resubmit. `Reject` blocks corrections until an admin records `Reopen`. Resubmission requires a new precheck and HR interview before another final decision. The teacher can see their own decisions at `GET /api/v1/teachers/me/application/final-reviews` and their stage and information request at the existing status endpoint.
+
+Decision email is sent through the configured identity email transport. If delivery fails after saving the decision, the API returns 503 and records `NotificationStatus=Failed`; an admin can resend it with `POST /api/v1/admin/teacher-applications/{teacherId}/final-reviews/{reviewId}/retry-notification` without repeating the decision. Responses containing private review data use `Cache-Control: no-store`.
+
+Class, batch, and demo capabilities require an approved, active teacher. A teacher must sign in again after approval to receive an approved token. Pending teachers retain onboarding, identity document, application status, and interview access. Profile headline and bio editing remains available during onboarding.

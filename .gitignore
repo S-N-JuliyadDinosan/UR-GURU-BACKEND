@@ -27,6 +27,8 @@ coverage/
 *.log
 logs/
 artifacts/
+App_Data/
+.dotnet-cli/
 *.db
 *.db-shm
 *.db-wal

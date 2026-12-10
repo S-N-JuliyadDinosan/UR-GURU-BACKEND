@@ -8,5 +8,9 @@
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <ProjectReference Include="../../src/BuildingBlocks/URGuru.BuildingBlocks.csproj" />
+    <ProjectReference Include="../../src/Integrations/URGuru.Integrations.csproj" />
+    <ProjectReference Include="../../src/Modules/Identity/URGuru.Modules.Identity.csproj" />
+    <ProjectReference Include="../../src/Modules/Profiles/URGuru.Modules.Profiles.csproj" />
+    <ProjectReference Include="../../src/Modules/Catalog/URGuru.Modules.Catalog.csproj" />
   </ItemGroup>
 </Project>
