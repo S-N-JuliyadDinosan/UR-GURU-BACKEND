@@ -30,7 +30,7 @@ public sealed class ClassService(
 
     private static readonly HashSet<string> AllowedPatchProperties = new(StringComparer.OrdinalIgnoreCase)
     {
-        "title", "description", "grade", "medium", "subjectIds"
+        "title", "description", "grade", "medium", "subjectIds", "proposedHourlyRate"
     };
 
     public async Task<IResult> CreateClassOfferingAsync(
@@ -158,11 +158,15 @@ public sealed class ClassService(
         }
 
         // 9. Atomically create ClassOffering and linked ClassSubject records
+        if (request.ProposedHourlyRate is < 100 or > 500)
+            return Results.Problem(statusCode: 400, detail: "Hourly rate must be between LKR 100 and 500.");
+
         var classOffering = new ClassOffering
         {
             Id = Guid.NewGuid(),
             TeacherProfileId = teacherProfile.Id,
             Title = trimmedTitle,
+            ProposedHourlyRate = request.ProposedHourlyRate,
             Description = trimmedDescription,
             Grade = request.Grade,
             Medium = normalizedMedium,
@@ -197,7 +201,8 @@ public sealed class ClassService(
             classOffering.Status.ToString(),
             requestedSubjectIds.Order().ToArray(),
             classOffering.CreatedAtUtc,
-            classOffering.UpdatedAtUtc
+            classOffering.UpdatedAtUtc,
+            classOffering.ProposedHourlyRate
         );
 
         return Results.Json(response, statusCode: StatusCodes.Status201Created);
@@ -298,7 +303,8 @@ public sealed class ClassService(
                 c.Status.ToString(),
                 c.ClassSubjects.Select(cs => cs.SubjectId).OrderBy(id => id).ToArray(),
                 c.CreatedAtUtc,
-                c.UpdatedAtUtc
+                c.UpdatedAtUtc,
+                c.ProposedHourlyRate
             ))
             .ToListAsync(ct);
 
@@ -535,6 +541,13 @@ public sealed class ClassService(
 
             // 8. Apply actual mutations atomically
             bool hasChanges = false;
+            if (properties.FirstOrDefault(p => p.Name.Equals("proposedHourlyRate", StringComparison.OrdinalIgnoreCase)).Value is { ValueKind: not JsonValueKind.Undefined } rate)
+            {
+                if (rate.ValueKind != JsonValueKind.Number || !rate.TryGetInt32(out var hourlyRate) || hourlyRate is < 100 or > 500)
+                    return Results.Problem(statusCode: 400, detail: "Hourly rate must be between LKR 100 and 500.");
+                hasChanges |= classOffering.ProposedHourlyRate != hourlyRate;
+                classOffering.ProposedHourlyRate = hourlyRate;
+            }
 
             if (newTitle is not null && newTitle != classOffering.Title)
             {
@@ -612,7 +625,8 @@ public sealed class ClassService(
                 classOffering.Status.ToString(),
                 currentSubjectIds,
                 classOffering.CreatedAtUtc,
-                classOffering.UpdatedAtUtc
+                classOffering.UpdatedAtUtc,
+                classOffering.ProposedHourlyRate
             );
 
             return Results.Ok(response);
@@ -2008,6 +2022,7 @@ public sealed class ClassService(
                                b.Capacity,
                                b.StartsOn,
                                b.EndsOn,
+                               co.ProposedHourlyRate,
                                Schedules = b.BatchSchedules
                                    .OrderBy(s => s.DayOfWeek)
                                    .ThenBy(s => s.StartTime)
@@ -2077,6 +2092,7 @@ public sealed class ClassService(
         decimal totalBillableHours = 0m;
 
         var scheduleResponses = new List<PublicBatchScheduleDto>(batch.Schedules.Count);
+        var sessionDates = new List<PublicBatchSessionDateDto>();
 
         foreach (var s in batch.Schedules)
         {
@@ -2108,6 +2124,7 @@ public sealed class ClassService(
                 if (d.DayOfWeek == s.DayOfWeek)
                 {
                     occurrences++;
+                    sessionDates.Add(new PublicBatchSessionDateDto(d, s.StartTime, s.EndTime, s.TimeZoneId));
                 }
             }
 
@@ -2142,12 +2159,13 @@ public sealed class ClassService(
         }
         else
         {
-            decimal fee = Math.Round(activePolicy.HourlyRate * totalBillableHours, 2, MidpointRounding.AwayFromZero);
+            decimal hourlyRate = batch.ProposedHourlyRate ?? activePolicy.HourlyRate;
+            decimal fee = Math.Round(hourlyRate * totalBillableHours, 2, MidpointRounding.AwayFromZero);
 
             pricingBreakdown = new BatchPricingBreakdownDto(
                 IsAvailable: true,
                 Currency: "LKR",
-                HourlyRate: activePolicy.HourlyRate,
+                HourlyRate: hourlyRate,
                 BillableHours: totalBillableHours,
                 TotalSessions: totalOccurrences,
                 CalculatedFee: fee,
@@ -2169,7 +2187,8 @@ public sealed class ClassService(
             batch.StartsOn,
             batch.EndsOn,
             scheduleResponses,
-            pricingBreakdown
+            pricingBreakdown,
+            sessionDates.OrderBy(s => s.Date).ThenBy(s => s.StartTime).ToArray()
         );
 
         return Results.Ok(response);

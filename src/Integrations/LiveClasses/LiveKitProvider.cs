@@ -104,7 +104,7 @@ public sealed class LiveKitProvider : ILiveVideoProvider
         var payload = new { room = roomName };
         var adminToken = LiveKitJwtHelper.CreateRoomAdminToken(
             _options.ApiKey, _options.ApiSecret, roomName,
-            roomCreate: false, roomList: false, roomAdmin: true,
+            roomCreate: true, roomList: false, roomAdmin: false,
             _clock.GetUtcNow(), TimeSpan.FromMinutes(2));
 
         await SendTwirpAsync("DeleteRoom", payload, adminToken, idempotentRetry: true, ignoreNotFound: true, cancellationToken);

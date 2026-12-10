@@ -78,6 +78,7 @@ public sealed record TeacherVerificationEvidenceResponse(
 
 // MVP-13-004
 public sealed record SetPublicationStatusRequest(bool IsPublished, string Reason);
+public sealed record SetClassPublicationRequest(bool IsPublished, string Reason, int? ReviewedHourlyRate = null);
 
 public sealed record TeacherPublicationResponse(
     Guid TeacherProfileId,

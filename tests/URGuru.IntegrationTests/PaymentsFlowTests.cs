@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using URGuru.Api.Admin;
+using URGuru.Api.Classes;
 using URGuru.Api.Identity;
 using URGuru.Api.Payments;
 using URGuru.Api.Persistence;
@@ -24,6 +25,37 @@ namespace URGuru.IntegrationTests;
 
 public sealed class PaymentsFlowTests
 {
+    [Fact]
+    public async Task Tutor_rate_matches_the_public_batch_quote_and_new_checkout_order()
+    {
+        using var host = new AuthFlowTests.AuthHost();
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        var (_, _, teacherId, _, batchId, _) = await SeedPublishedBatchAndPricingAsync(host, client, hourlyRate: 1250m);
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<URGuruDbContext>();
+            var offering = await db.ClassOfferings.SingleAsync(c => c.TeacherProfileId == teacherId);
+            offering.ProposedHourlyRate = 500;
+            await db.SaveChangesAsync();
+        }
+
+        var batch = await client.GetFromJsonAsync<PublicBatchDetailResponse>($"/api/v1/batches/{batchId}");
+        Assert.NotNull(batch);
+        Assert.Equal(500m, batch.Pricing.HourlyRate);
+        Assert.Equal(2000m, batch.Pricing.CalculatedFee);
+        Assert.Equal(2, batch.SessionDates!.Count);
+        Assert.All(batch.SessionDates, date => Assert.Equal(batch.Schedules.Single().DayOfWeek, date.Date.DayOfWeek.ToString()));
+
+        var studentToken = await RegisterStudentAndLoginAsync(client, host, "tutor-quote@example.test");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", studentToken);
+        var response = await client.PostAsJsonAsync("/api/v1/checkout/orders", new CreateCheckoutOrderRequest(batchId));
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var order = await response.Content.ReadFromJsonAsync<CheckoutOrderDetailResponse>();
+        Assert.NotNull(order);
+        Assert.Equal(batch.Pricing.CalculatedFee, order.SubtotalAmount);
+        Assert.Equal(500m, Assert.Single(order.LineItems).HourlyRate);
+    }
+
     private const string SandboxMerchantId = "1218888";
     private const string SandboxSecret = "SYNTHETIC_PAYHERE_SANDBOX_SECRET_FOR_TESTS_ONLY";
     private static readonly Guid BioStreamId = Guid.Parse("44444444-4444-4444-4444-444444444444");

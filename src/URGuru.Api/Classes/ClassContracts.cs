@@ -8,7 +8,8 @@ public sealed record CreateClassOfferingRequest(
     string? Description,
     int Grade,
     string? Medium,
-    Guid[]? SubjectIds
+    Guid[]? SubjectIds,
+    int? ProposedHourlyRate = null
 );
 
 public sealed record UpdateClassOfferingRequest(
@@ -38,7 +39,8 @@ public sealed record ClassOfferingResponse(
     string Status,
     Guid[] SubjectIds,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset? UpdatedAtUtc
+    DateTimeOffset? UpdatedAtUtc,
+    int? ProposedHourlyRate = null
 );
 
 public sealed record PagedResult<T>(
@@ -130,6 +132,8 @@ public sealed record BatchPricingBreakdownDto(
     string? UnavailabilityReason
 );
 
+public sealed record PublicBatchSessionDateDto(DateOnly Date, TimeOnly StartTime, TimeOnly EndTime, string TimeZoneId);
+
 public sealed record PublicBatchDetailResponse(
     Guid Id,
     Guid ClassOfferingId,
@@ -142,7 +146,8 @@ public sealed record PublicBatchDetailResponse(
     DateOnly StartsOn,
     DateOnly EndsOn,
     IReadOnlyList<PublicBatchScheduleDto> Schedules,
-    BatchPricingBreakdownDto Pricing
+    BatchPricingBreakdownDto Pricing,
+    IReadOnlyList<PublicBatchSessionDateDto>? SessionDates = null
 );
 
 public sealed record StudentClassSummaryDto(

@@ -15,6 +15,7 @@ public sealed class ClassesEntityConfigurations :
     public void Configure(EntityTypeBuilder<ClassOffering> builder)
     {
         builder.ToTable("ClassOfferings", "classes");
+        builder.Property(c => c.ProposedHourlyRate).IsConcurrencyToken();
         builder.HasKey(c => c.Id);
         builder.Property(c => c.Title).HasMaxLength(200).IsRequired();
         builder.Property(c => c.Description).HasMaxLength(2000).IsRequired();

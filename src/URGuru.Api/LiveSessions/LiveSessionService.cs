@@ -1389,7 +1389,9 @@ public sealed class LiveSessionService(
                 (!excludeSessionId.HasValue || s.Id != excludeSessionId.Value) &&
                 (s.BatchId == batchId || teacherBatchIds.Contains(s.BatchId)) &&
                 s.ScheduledStartAtUtc < endUtc &&
-                s.ScheduledEndAtUtc > startUtc,
+                (s.Status == LiveSessionStatus.Completed
+                    ? s.ActualEndAtUtc ?? s.ScheduledEndAtUtc
+                    : s.ScheduledEndAtUtc) > startUtc,
                 ct);
     }
 

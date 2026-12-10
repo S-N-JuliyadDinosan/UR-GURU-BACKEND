@@ -80,7 +80,8 @@ public sealed record AdminClassDetailResponse(
     int TotalActiveEnrollments,
     IReadOnlyList<AdminBatchDetailDto> Batches,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset? UpdatedAtUtc);
+    DateTimeOffset? UpdatedAtUtc,
+    int? ProposedHourlyRate);
 
 public sealed record AdminDemoDetailResponse(
     Guid DemoId,
