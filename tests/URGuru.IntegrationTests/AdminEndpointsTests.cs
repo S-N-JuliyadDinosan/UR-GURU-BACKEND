@@ -289,6 +289,25 @@ public sealed class AdminEndpointsTests
 
         client.DefaultRequestHeaders.Authorization = null;
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/classes/{classId}")).StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+        var publication = $"/api/v1/admin/classes/{classId}/publication";
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PatchAsJsonAsync(publication,
+            new SetClassPublicationRequest(true, "Review missing tutor rate", 250))).StatusCode);
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<URGuruDbContext>();
+            var offering = await db.ClassOfferings.SingleAsync(c => c.Id == classId);
+            offering.ProposedHourlyRate = 250;
+            await db.SaveChangesAsync();
+        }
+
+        var detail = await client.GetFromJsonAsync<AdminClassDetailResponse>($"/api/v1/admin/classes/{classId}");
+        Assert.Equal(250, detail!.ProposedHourlyRate);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PatchAsJsonAsync(publication,
+            new SetClassPublicationRequest(true, "Review stale tutor rate", 300))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PatchAsJsonAsync(publication,
+            new SetClassPublicationRequest(true, "Review current tutor rate", 250))).StatusCode);
     }
 
     [Fact]

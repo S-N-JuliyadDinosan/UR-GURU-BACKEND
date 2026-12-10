@@ -291,7 +291,8 @@ public sealed class AdminReadService(
             activeEnrollments.Values.Sum(),
             batchDtos,
             row.c.CreatedAtUtc,
-            row.c.UpdatedAtUtc));
+            row.c.UpdatedAtUtc,
+            row.c.ProposedHourlyRate));
     }
 
     public async Task<IResult> GetDemoDetailAsync(Guid demoId, ClaimsPrincipal principal, CancellationToken ct)

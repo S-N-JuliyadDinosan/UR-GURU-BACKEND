@@ -114,6 +114,9 @@ public sealed class LiveKitAdapterTests
             }
             if (req.RequestUri.AbsolutePath.EndsWith("DeleteRoom", StringComparison.Ordinal))
             {
+                var token = Assert.IsType<string>(req.Headers.Authorization?.Parameter);
+                using var claims = JsonDocument.Parse(LiveKitJwtHelper.Base64UrlDecode(token.Split('.')[1]));
+                Assert.True(claims.RootElement.GetProperty("video").GetProperty("roomCreate").GetBoolean());
                 return new HttpResponseMessage(HttpStatusCode.NotFound);
             }
             return new HttpResponseMessage(HttpStatusCode.OK)

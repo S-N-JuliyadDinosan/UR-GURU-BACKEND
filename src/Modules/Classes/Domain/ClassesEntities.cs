@@ -35,6 +35,7 @@ public enum SeatReservationStatus
 
 public sealed class ClassOffering
 {
+    public int? ProposedHourlyRate { get; set; }
     public Guid Id { get; set; }
     public Guid TeacherProfileId { get; set; }
     public string Title { get; set; } = string.Empty;

@@ -92,12 +92,12 @@ public static class AdminEndpoints
         group.MapPatch("/classes/{classId:guid}/publication", (
             Guid classId,
             ClaimsPrincipal principal,
-            SetPublicationStatusRequest request,
+            SetClassPublicationRequest request,
             HttpContext httpContext,
             AdminService service,
             CancellationToken ct) =>
             service.SetClassPublicationAsync(classId, principal, request, httpContext, ct))
-            .Accepts<SetPublicationStatusRequest>("application/json")
+            .Accepts<SetClassPublicationRequest>("application/json")
             .Produces<ClassPublicationResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status401Unauthorized)

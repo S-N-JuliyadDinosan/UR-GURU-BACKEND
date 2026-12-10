@@ -242,7 +242,7 @@ public sealed class AdminService(
     public async Task<IResult> SetClassPublicationAsync(
         Guid classId,
         ClaimsPrincipal principal,
-        SetPublicationStatusRequest request,
+        SetClassPublicationRequest request,
         HttpContext httpContext,
         CancellationToken ct)
     {
@@ -262,6 +262,12 @@ public sealed class AdminService(
 
         if (request.IsPublished)
         {
+            if (classOffering.ProposedHourlyRate is not (>= 100 and <= 500))
+                return ConflictProblem("Ask the tutor to save a valid hourly rate before publishing this class.");
+
+            if (request.ReviewedHourlyRate != classOffering.ProposedHourlyRate)
+                return ConflictProblem("Refresh the class details and confirm the current hourly rate before publishing.");
+
             var teacherEligible = await (
                 from tp in db.TeacherProfiles.AsNoTracking()
                 join u in db.Users.AsNoTracking() on tp.UserId equals u.Id
@@ -297,11 +303,18 @@ public sealed class AdminService(
             classOffering.Id.ToString(),
             $"Class publication set to {request.IsPublished}. Reason: {reason}",
             new { Status = beforeStatus },
-            new { Status = classOffering.Status.ToString(), Reason = reason },
+            new { Status = classOffering.Status.ToString(), Reason = reason, request.ReviewedHourlyRate },
             httpContext.TraceIdentifier,
             nowUtc);
 
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return ConflictProblem("The class changed during review. Refresh the details and try again.");
+        }
 
         return Results.Ok(new ClassPublicationResponse(
             classOffering.Id,

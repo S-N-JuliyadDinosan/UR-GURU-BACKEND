@@ -932,6 +932,10 @@ namespace URGuru.Api.Persistence.Migrations
 
             modelBuilder.Entity("URGuru.Modules.Classes.Domain.ClassOffering", b =>
                 {
+                    b.Property<int?>("ProposedHourlyRate")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");

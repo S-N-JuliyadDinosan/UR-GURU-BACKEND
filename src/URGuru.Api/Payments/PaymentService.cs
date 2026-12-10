@@ -185,7 +185,8 @@ public sealed class PaymentService(
                     "No active platform pricing policy is currently configured.");
             }
 
-            if (activePolicy.HourlyRate <= 0m)
+            decimal hourlyRate = batch.ClassOffering.ProposedHourlyRate ?? activePolicy.HourlyRate;
+            if (hourlyRate <= 0m)
             {
                 return Problem(
                     StatusCodes.Status422UnprocessableEntity,
@@ -214,7 +215,7 @@ public sealed class PaymentService(
                 return Problem(StatusCodes.Status409Conflict, "No seats are currently available in this batch.");
             }
 
-            var subtotal = decimal.Round(activePolicy.HourlyRate * billableHours, 2, MidpointRounding.AwayFromZero);
+            var subtotal = decimal.Round(hourlyRate * billableHours, 2, MidpointRounding.AwayFromZero);
             var platformFee = decimal.Round(Math.Max(0m, Policy.PlatformFeeAmount ?? 0m), 2, MidpointRounding.AwayFromZero);
             var taxAmount = Policy.TaxRatePercent.HasValue && Policy.TaxRatePercent.Value > 0m
                 ? decimal.Round(subtotal * (Policy.TaxRatePercent.Value / 100m), 2, MidpointRounding.AwayFromZero)
@@ -233,7 +234,7 @@ public sealed class PaymentService(
                 StudentId = studentCtx.Value.Student.Id,
                 BatchId = batch.Id,
                 PricingPolicyId = activePolicy.Id,
-                HourlyRateSnapshot = activePolicy.HourlyRate,
+                HourlyRateSnapshot = hourlyRate,
                 BillableHoursSnapshot = billableHours,
                 TotalSessionsSnapshot = totalSessions,
                 SubtotalAmount = subtotal,
